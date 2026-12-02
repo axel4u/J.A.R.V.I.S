@@ -1,4 +1,18 @@
 import asyncio
+import json
+import time
+from collections import deque
+
+_attempts = deque()
+
+def reserve_request():
+    now = time.monotonic()
+    while _attempts and _attempts[0] <= now - 60:
+        _attempts.popleft()
+    if len(_attempts) >= 10:
+        raise RuntimeError('Local cloud request limit reached; wait one minute.')
+    _attempts.append(now)
+
 import httpx
 from app.config import get_settings
 
@@ -18,9 +32,43 @@ class CloudProvider:
         self.key = getattr(settings, name + "_api_key").get_secret_value()
         self.model = getattr(settings, name + "_model")
 
+    async def stream(self, system_prompt, messages):
+        if self.name != "groq" or not self.key:
+            raise RuntimeError("Groq streaming unavailable")
+        reserve_request()
+        payload = {"model": self.model, "messages": [{"role": "system", "content": system_prompt}, *messages], "max_completion_tokens": 2048, "stream": True}
+        complete = False
+        size = 0
+        try:
+            async with asyncio.timeout(60):
+                async with httpx.AsyncClient(timeout=30, follow_redirects=False, trust_env=False) as client:
+                    async with client.stream("POST", "https://api.groq.com/openai/v1/chat/completions", headers={"Authorization": "Bearer " + self.key}, json=payload) as response:
+                        response.raise_for_status()
+                        async for line in response.aiter_lines():
+                            if not line.startswith("data:"):
+                                continue
+                            raw = line[5:].strip()
+                            if raw == "[DONE]":
+                                complete = True
+                                break
+                            choices = json.loads(raw).get("choices", [])
+                            if not choices:
+                                continue
+                            delta = choices[0].get("delta", {}).get("content")
+                            if isinstance(delta, str) and delta:
+                                size += len(delta)
+                                if size > 32000:
+                                    raise RuntimeError("Stream output limit exceeded")
+                                yield delta
+            if not complete or not size:
+                raise RuntimeError("Incomplete cloud response")
+        except (httpx.HTTPError, TimeoutError, ValueError, TypeError, KeyError, AttributeError):
+            raise RuntimeError("Cloud stream interrupted") from None
+
     async def generate(self, system_prompt: str, messages: list[dict]) -> str:
         if not self.key:
             raise RuntimeError(f"{self.name} API key not configured.")
+        reserve_request()
         if self.name == "groq":
             url = "https://api.groq.com/openai/v1/chat/completions"
             headers = {"Authorization": "Bearer " + self.key}
