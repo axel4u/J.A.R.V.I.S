@@ -56,6 +56,7 @@ class ExecutionCoordinator:
             raise ValueError("max_concurrency must be at least 1")
 
         self.handlers = handlers or {}
+        self.simulation_mode = handlers is None
         self.max_concurrency = max_concurrency
         self.on_task_state = on_task_state
 
@@ -74,9 +75,12 @@ class ExecutionCoordinator:
             task.status = TaskStatus.RUNNING
             await self._notify(task)
 
-            handler = self.handlers.get(task.agent, _simulated_agent)
-
             try:
+                handler = self.handlers.get(task.agent)
+                if handler is None:
+                    if not self.simulation_mode:
+                        raise RuntimeError(f"No handler registered for agent {task.agent}")
+                    handler = _simulated_agent
                 if inspect.iscoroutinefunction(handler):
                     result = await handler(task)
                 else:
@@ -116,6 +120,7 @@ class ExecutionCoordinator:
         execution_batches: list[list[str]] = []
 
         while True:
+            cancelled_this_pass = False
             # Cancel tasks whose dependencies have failed or been cancelled.
             for task in plan.tasks:
                 if task.status not in {
@@ -135,6 +140,7 @@ class ExecutionCoordinator:
                     in {TaskStatus.FAILED, TaskStatus.CANCELLED}
                     for dependency in dependencies
                 ):
+                    cancelled_this_pass = True
                     task.status = TaskStatus.CANCELLED
                     task.error = "A required dependency failed or was cancelled."
                     await self._notify(task)
@@ -178,6 +184,8 @@ class ExecutionCoordinator:
                 runnable.append(task)
 
             if not runnable:
+                if cancelled_this_pass:
+                    continue
                 break
 
             runnable.sort(
