@@ -27,6 +27,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: npm install --no-audit --no-fund
       - run: node --experimental-strip-types --test tests/voiceLifecycle.test.mjs
+      - run: npm run desktop:icons
+      - run: npm run build
       - run: cargo test --manifest-path src-tauri/Cargo.toml
       - run: npm run desktop:package
       - name: Verify installer and generate checksums
