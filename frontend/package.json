@@ -7,9 +7,10 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "desktop:dev": "tauri dev",
-    "desktop:build": "tauri build --no-bundle",
-    "desktop:package": "tauri build --bundles nsis"
+    "desktop:dev": "npm run desktop:icons && tauri dev",
+    "desktop:build": "npm run desktop:icons && tauri build --no-bundle",
+    "desktop:package": "npm run desktop:icons && tauri build --bundles nsis",
+    "desktop:icons": "tauri icon src-tauri/branding/jarvis.svg"
   },
   "dependencies": {
     "react": "19.1.0",
