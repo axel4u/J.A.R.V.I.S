@@ -23,6 +23,9 @@ app.include_router(voice_router)
 async def development_boundary(request: Request, call_next):
     if request.url.path != "/health" and get_settings().app_env != "development":
         return JSONResponse({"detail": "API disabled outside development"}, status_code=403)
+    origin = request.headers.get("origin")
+    if origin and origin not in {"http://localhost:3000", "http://127.0.0.1:3000", "http://tauri.localhost"}:
+        return JSONResponse({"detail": "Origin not allowed"}, status_code=403)
     return await call_next(request)
 
 
