@@ -1,3 +1,4 @@
+import {voiceLifecycle} from '../services/voiceLifecycle';
 import {audioMeter,createMeter,resetMeter} from '../services/audioMeter';
 import {useEffect,useRef,useState} from 'react';
 import {encodeWav,transcribeAudio,MAX_SECONDS} from '../services/audio';
@@ -8,9 +9,11 @@ export function Microphone({disabled,language,onText,onState,onBusy}:{disabled:b
  const [quiet,setQuiet]=useState(false);
  const [seconds,setSeconds]=useState(0),[error,setError]=useState('');
  const generation=useRef(0),capture=useRef<Capture|null>(null),request=useRef<AbortController|null>(null);
+ const lease=useRef<symbol|null>(null);
+ function unlock(){if(lease.current){voiceLifecycle.release(lease.current);lease.current=null;}}
  function release(){const c=capture.current;capture.current=null;if(!c)return null;clearInterval(c.timer);clearInterval(c.meterTimer);c.analyser.disconnect();resetMeter();c.node.onaudioprocess=null;c.node.disconnect();c.source.disconnect();c.stream.getTracks().forEach(t=>t.stop());void c.context.close().catch(()=>{});return c;}
- useEffect(()=>()=>{generation.current++;release();request.current?.abort();},[]);
- function cancel(){generation.current++;release();request.current?.abort();request.current=null;setPhase('idle');onBusy(false);onState('idle');setError('Recording discarded.');}
+ useEffect(()=>()=>{generation.current++;release();unlock();request.current?.abort();},[]);
+ function cancel(){generation.current++;release();request.current?.abort();request.current=null;unlock();setPhase('idle');onBusy(false);onState('idle');setError('Recording discarded.');}
  async function finish(){
   const c=release();if(!c)return;
   const id=generation.current,controller=new AbortController();request.current=controller;
@@ -25,6 +28,7 @@ export function Microphone({disabled,language,onText,onState,onBusy}:{disabled:b
  async function start(){
   if(disabled||phase!=='idle')return;
   if(!navigator.mediaDevices?.getUserMedia||!window.AudioContext){setError('Microphone requires a supported browser and secure context.');return;}
+  const token=voiceLifecycle.acquire('capture',()=>{});if(!token)return;lease.current=token;
   const id=++generation.current;setError('');setSeconds(0);setQuiet(false);setPhase('permission');onBusy(true);
   let stream:MediaStream|undefined,context:AudioContext|undefined;
   try{stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1},video:false});
@@ -39,7 +43,7 @@ export function Microphone({disabled,language,onText,onState,onBusy}:{disabled:b
    c.meterTimer=window.setInterval(()=>{if(capture.current===c&&!document.hidden)sample(performance.now());},50);
    c.timer=window.setInterval(()=>{const elapsed=(performance.now()-c.start)/1000;setQuiet(audioMeter.quiet);setSeconds(Math.min(MAX_SECONDS,Math.floor(elapsed)));if(elapsed>=MAX_SECONDS)void finish();},200);
    setPhase('recording');onState('listening');
-  }catch(e){if(id===generation.current)release();stream?.getTracks().forEach(t=>t.stop());if(context&&context.state!=='closed')void context.close().catch(()=>{});if(id===generation.current){setError(e instanceof Error?e.message:'Microphone unavailable');setPhase('idle');onBusy(false);onState('error');}}
+  }catch(e){if(id===generation.current)release();stream?.getTracks().forEach(t=>t.stop());if(context&&context.state!=='closed')void context.close().catch(()=>{});if(id===generation.current){setError(e instanceof Error?e.message:'Microphone unavailable');unlock();setPhase('idle');onBusy(false);onState('error');}}
  }
  return <div className="chat-actions"><button type="button" className="quiet-button" disabled={disabled||phase!=='idle'} onClick={()=>void start()}>Start microphone</button><button type="button" className="quiet-button" disabled={phase!=='recording'} onClick={()=>void finish()}>Stop and transcribe</button><button type="button" className="quiet-button" disabled={phase==='idle'} onClick={cancel}>Cancel voice</button><small role="status">{error|| (phase==='recording'?'Recording '+seconds+' / 30 s'+(quiet?' · Quiet input':''):phase==='permission'?'Waiting for microphone permission':phase==='transcribing'?'Transcribing locally…':'Microphone off · text is not sent automatically')}</small></div>;
 }
