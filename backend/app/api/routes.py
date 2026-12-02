@@ -441,3 +441,22 @@ async def stream_chat(body: ChatRequest):
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
     return StreamingResponse(events(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
+
+
+class ProviderProbe(BaseModel):
+    provider: str = Field(pattern="^(groq|gemini)$")
+    cloud_consent: bool = False
+
+@router.post("/providers/probe")
+async def probe_provider(body: ProviderProbe):
+    import time
+    from app.providers.router import select_provider
+    if not body.cloud_consent or get_settings().local_only:
+        raise HTTPException(403, "Cloud probe requires consent")
+    started = time.monotonic()
+    try:
+        provider = select_provider(body.provider, False)
+        reply = await provider.generate("Reply with OK only.", [{"role": "user", "content": "Connectivity test"}])
+        return {"provider": body.provider, "inference": bool(reply.strip()), "elapsed_ms": round((time.monotonic()-started)*1000)}
+    except RuntimeError:
+        return {"provider": body.provider, "inference": False, "elapsed_ms": round((time.monotonic()-started)*1000)}
