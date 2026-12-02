@@ -323,6 +323,23 @@ class Database:
                 ),
             )
 
+    def recover_interrupted_plans(self):
+        """Offline maintenance only: stop every API worker before calling."""
+        with self.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(
+                """UPDATE tasks SET status='failed',
+                   error='Interrupted execution; manual review required',
+                   updated_at=CURRENT_TIMESTAMP
+                   WHERE plan_id IN (SELECT plan_id FROM task_plans WHERE status='running')
+                   AND status IN ('running', 'pending', 'ready', 'waiting_approval')"""
+            )
+            cursor = connection.execute(
+                """UPDATE task_plans SET status='failed', updated_at=CURRENT_TIMESTAMP
+                   WHERE status='running'"""
+            )
+            return cursor.rowcount
+
     def claim_simulation_resume(self, plan_id, expected_status, approval_id, task_id):
         """Atomically claim a plan before resuming a verified simulation approval."""
         with self.connect() as connection:
