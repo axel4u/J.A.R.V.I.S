@@ -14,8 +14,9 @@ router = APIRouter(prefix="/api/v1")
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
-    conversation_id: str | None = None
-    mode: str = Field(default="chat", pattern="^(chat|reason|simulate)$")
+    conversation_id: str | None = Field(default=None, min_length=1, max_length=128)
+    mode: str = Field(default="chat", pattern="^(chat|reason|simulate|auto)$")
+    planner: str = Field(default="deterministic", pattern="^(deterministic|model)$")
     provider: str | None = Field(
         default=None,
         pattern="^(auto|openai|ollama)$",
@@ -56,6 +57,25 @@ async def providers():
 
 @router.post("/chat")
 async def chat(body: ChatRequest):
+    if body.mode == "auto":
+        from app.core.request_router import choose_mode
+        from app.core.task_service import _requires_approval
+        if not body.message.strip():
+            raise HTTPException(status_code=422, detail="Message cannot be empty")
+        decision = choose_mode(body.message)
+        if _requires_approval(body.message, False):
+            # Simulation cannot dispatch external actions.
+            return await simulate_tasks(TaskSimulationRequest(message=body.message))
+        if decision["mode"] == "clarify":
+            language = body.response_language if body.response_language != "auto" else decision["language"]
+            questions = {
+                "bengali": "আপনি কোন কাজটি আগে করতে চান? একটু বিস্তারিত বলবেন?",
+                "hindi": "आप कौन सा काम पहले करना चाहते हैं? कृपया थोड़ा स्पष्ट करें।",
+            }
+            return {"mode": "clarification", "execution_status": "not_executed",
+                    "reply": questions.get(language, "Which task should I prioritize? Please clarify your intended outcome."),
+                    "conversation_id": body.conversation_id}
+        body = body.model_copy(update={"mode": decision["mode"]})
     if body.mode == "reason":
         return await reason_tasks(ReasoningRequest(**body.model_dump()))
     if body.mode == "simulate":
@@ -195,7 +215,14 @@ async def reason_tasks(body: ReasoningRequest):
     from app.core.execution_coordinator import ExecutionCoordinator
     from app.core.task_service import _requires_approval
 
-    plan = decompose_request(body.message)
+    if body.planner == "model":
+        from app.core.cognitive_planner import propose_plan
+        try:
+            plan = await propose_plan(body.message, body.provider, body.local_only)
+        except (ValueError, RuntimeError, TimeoutError) as exc:
+            raise HTTPException(status_code=503, detail="Model planning failed; no tasks executed") from exc
+    else:
+        plan = decompose_request(body.message)
     for task in plan.tasks:
         task.requires_approval = _requires_approval(
             task.description, task.requires_approval
@@ -204,6 +231,13 @@ async def reason_tasks(body: ReasoningRequest):
     from app.core.events import event_hub
     from app.core.task_service import _determine_plan_status
 
+    from app.core.conversation_memory import conversation_id, load_context, record_turn
+    from app.core.synthesis import synthesize
+    try:
+        session = conversation_id(body.conversation_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid conversation ID") from exc
+    context = load_context(session)
     db.save_task_plan(plan.plan_id, plan.user_request, status="running")
     for task in plan.tasks:
         db.save_task({"plan_id": plan.plan_id, "task_id": task.task_id,
@@ -220,7 +254,7 @@ async def reason_tasks(body: ReasoningRequest):
 
     coordinator = ExecutionCoordinator(
         handlers=build_agent_handlers(body.provider, body.local_only,
-                                      body.response_language, body.message),
+                                      body.response_language, body.message, context=context),
         on_task_state=on_state,
     )
     try:
@@ -232,8 +266,13 @@ async def reason_tasks(body: ReasoningRequest):
     db.update_plan_status(plan.plan_id, status)
     await event_hub.publish({"type": "plan.state", "plan_id": plan.plan_id,
                              "status": status})
+    reply = synthesize(plan)
+    record_turn(session, body.message, reply, provider="reasoning_only")
     return {
+        "conversation_id": session,
+        "reply": reply,
         "mode": "reasoning_only",
+        "planner": body.planner,
         "plan_id": plan.plan_id,
         "status": status,
         "execution": report.to_dict(),
@@ -257,3 +296,114 @@ async def get_plan(plan_id: str):
     if plan is None:
         raise HTTPException(status_code=404, detail="Plan not found")
     return plan
+
+
+@router.post("/tasks/tools")
+async def bounded_tools(body: ChatRequest):
+    """Explicit opt-in; only deterministic low-risk tools are available."""
+    from app.core.agent_loop import run_agent_loop
+    from app.core.task_service import _requires_approval
+    if _requires_approval(body.message, False):
+        raise HTTPException(status_code=422, detail="Consequential requests are not supported in this loop")
+    try:
+        from app.core.conversation_memory import conversation_id, load_context, record_turn
+        session = conversation_id(body.conversation_id)
+        result = await run_agent_loop(body.message, body.provider, body.local_only,
+                                      context=load_context(session))
+        record_turn(session, body.message, result["reply"], provider="bounded_tools")
+        return {**result, "conversation_id": session}
+    except (ValueError, RuntimeError, TimeoutError) as exc:
+        raise HTTPException(status_code=422, detail="Bounded tool workflow could not complete") from exc
+
+
+@router.get("/conversations/{session_id}/history")
+async def conversation_history(session_id: str):
+    from app.core.conversation_memory import conversation_id, load_context
+    try:
+        return {"conversation_id": session_id, "messages": load_context(conversation_id(session_id))}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.delete("/conversations/{session_id}/history")
+async def delete_conversation_history(session_id: str):
+    from app.core.conversation_memory import conversation_id, clear_history
+    try:
+        count = clear_history(conversation_id(session_id))
+        return {"conversation_id": session_id, "deleted_messages": count,
+                "scope": "message history only; task and audit records retained"}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/workspace/files")
+async def workspace_files(path: str = "."):
+    from app.core.workspace import list_workspace
+    try:
+        return {"entries": list_workspace(path)}
+    except (ValueError, OSError) as exc:
+        raise HTTPException(status_code=422, detail="Workspace path unavailable") from exc
+
+
+@router.get("/workspace/read")
+async def workspace_read(path: str):
+    from app.core.workspace import read_workspace_file
+    try:
+        return {"path": path, "content": read_workspace_file(path)}
+    except (ValueError, OSError) as exc:
+        raise HTTPException(status_code=422, detail="Workspace file unavailable") from exc
+
+
+class CodeReviewRequest(BaseModel):
+    path: str = Field(min_length=1, max_length=1024)
+    question: str = Field(default="Review this file for bugs and improvements", min_length=1, max_length=2000)
+
+
+@router.post("/workspace/review")
+async def workspace_review(body: CodeReviewRequest):
+    from app.core.code_review import review_file
+    try:
+        return await review_file(body.path, body.question)
+    except (ValueError, OSError) as exc:
+        raise HTTPException(status_code=422, detail="Workspace review input unavailable") from exc
+    except (RuntimeError, TimeoutError) as exc:
+        raise HTTPException(status_code=503, detail="Local review model unavailable") from exc
+
+
+@router.get("/integrations/github/{owner}/{repo}")
+async def github_repository(owner: str, repo: str):
+    from app.integrations.github import repository_metadata
+    try:
+        return await repository_metadata(owner, repo)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid repository identifier") from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail="GitHub repository unavailable") from exc
+
+
+@router.get("/integrations/github/{owner}/{repo}/source")
+async def github_source(owner: str, repo: str, path: str, commit: str):
+    from app.integrations.github_source import fetch_source
+    try:
+        return await fetch_source(owner, repo, path, commit)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid source request") from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail="GitHub source unavailable") from exc
+
+
+from app.core.evidence_review import Evidence
+
+
+class EvidenceRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    evidence: list[Evidence] = Field(min_length=1, max_length=5)
+
+
+@router.post("/research/evidence")
+async def research_evidence(body: EvidenceRequest):
+    from app.core.evidence_review import review_evidence
+    try:
+        return await review_evidence(body.question, body.evidence, "ollama", True)
+    except (ValueError, RuntimeError, TimeoutError) as exc:
+        raise HTTPException(status_code=422, detail="Evidence review could not complete") from exc

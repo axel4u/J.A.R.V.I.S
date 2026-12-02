@@ -1,0 +1,4 @@
+const tokens=/(#[^\n]*|\/\/[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b(?:def|class|import|from|return|async|await|if|else|for|while|const|let|function|export|public|private|new|try|catch|raise|throw|interface|type|true|false|null|None|True|False)\b|\b\d+(?:\.\d+)?\b)/g;
+export function SourceViewer({source,path}:{source:string;path:string}){
+ return <section className="source-viewer" aria-label="Read-only source code"><header>{path} · Read only</header><pre><code>{source.split('\n').map((line,i)=><span className="source-line" key={i}><span className="line-number" aria-hidden="true">{i+1}</span><span>{line.split(tokens).map((part,j)=>j%2?<span key={j} className={part.startsWith('#')||part.startsWith('//')?'syntax-comment':part.startsWith('"')||part.startsWith("'")?'syntax-string':/^\d/.test(part)?'syntax-number':'syntax-keyword'}>{part}</span>:part)}</span>{'\n'}</span>)}</code></pre></section>;
+}
