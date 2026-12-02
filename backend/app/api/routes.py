@@ -174,3 +174,36 @@ async def invoke_tool(tool_name: str, body: ToolInvocation):
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ToolExecutionError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+class ReasoningRequest(ChatRequest):
+    """Explicit reasoning-only workflow; external actions remain simulated separately."""
+
+
+@router.post("/tasks/reason")
+async def reason_tasks(body: ReasoningRequest):
+    from app.agents.executor import build_agent_handlers
+    from app.core.decomposer import decompose_request
+    from app.core.execution_coordinator import ExecutionCoordinator
+    from app.core.task_service import _requires_approval
+
+    plan = decompose_request(body.message)
+    for task in plan.tasks:
+        task.requires_approval = _requires_approval(
+            task.description, task.requires_approval
+        )
+    coordinator = ExecutionCoordinator(
+        handlers=build_agent_handlers(body.provider, body.local_only)
+    )
+    report = await coordinator.run(plan)
+    return {
+        "mode": "reasoning_only",
+        "execution": report.to_dict(),
+        "tasks": [
+            {"task_id": task.task_id, "agent": task.agent,
+             "description": task.description, "status": task.status.value,
+             "result": task.result, "error": task.error}
+            for task in plan.tasks
+        ],
+        "message": "Reasoning only; no external actions were performed. "
+                   "Blocked tasks cannot be resumed through this endpoint.",
+    }
