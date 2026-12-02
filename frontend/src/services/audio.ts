@@ -12,9 +12,9 @@ export function encodeWav(samples:Float32Array,rate:number):ArrayBuffer{
  return buffer;
 }
 export async function transcribeAudio(wav:ArrayBuffer,language:string,signal:AbortSignal):Promise<{text:string;language:string}>{
- const response=await fetch(backendUrl('/api/v1/voice/transcribe?language='+encodeURIComponent(language)),{method:'POST',headers:{'Content-Type':'audio/wav'},body:wav,signal});
- if(!response.ok)throw new Error('Local transcription failed (HTTP '+response.status+'). Check voice configuration.');
+ const response=await fetch(backendUrl('/api/v1/voice/transcribe?language='+encodeURIComponent(language)),{method:'POST',headers:{'Content-Type':'audio/wav','X-JARVIS-Cloud-Consent':'1'},body:wav,signal});
+ if(!response.ok)throw new Error('Cloud transcription failed (HTTP '+response.status+'). Check voice configuration.');
  const data=await response.json();
- if(typeof data.language!=='string'||!/^[a-z]{2,3}$/.test(data.language)||typeof data.text!=='string'||data.text.length>8000||data.local_only!==true||data.audio_persisted!==false)throw new Error('Invalid transcription response');
+ if(typeof data.language!=='string'||!/^[a-z]{2,3}$/.test(data.language)||typeof data.text!=='string'||data.text.length>8000||data.local_only!==false||data.provider!=='groq'||data.audio_persisted!==false)throw new Error('Invalid transcription response');
  return {text:data.text,language:data.language};
 }
