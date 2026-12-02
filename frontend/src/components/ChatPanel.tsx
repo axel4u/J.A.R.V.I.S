@@ -2,12 +2,13 @@ import {useState,useRef,useEffect,type FormEvent} from 'react';
 import {sendChat,type Provider,type Language} from '../services/chat';
 import type {OrbState} from './NeuralOrb';
 import type {Message,Session} from '../services/conversations';
-export function ChatPanel({onState,conversation,onMessages,onNew,onBusy}:{onState:(s:OrbState)=>void;conversation:Session;onMessages:(id:string,m:Message[])=>void;onNew:()=>void;onBusy:(busy:boolean)=>void}){
+import type {Preferences} from '../services/preferences';
+export function ChatPanel({onState,conversation,onMessages,onNew,onBusy,preferences}:{onState:(s:OrbState)=>void;conversation:Session;onMessages:(id:string,m:Message[])=>void;onNew:()=>void;onBusy:(busy:boolean)=>void;preferences:Preferences}){
  const [messages,setMessages]=useState<Message[]>(conversation.messages);
  const [draft,setDraft]=useState('');
- const [provider,setProvider]=useState<Provider>('auto');
- const [language,setLanguage]=useState<Language>('auto');
- const [localOnly,setLocalOnly]=useState(true);
+ const [provider,setProvider]=useState<Provider>(preferences.provider);
+ const [language,setLanguage]=useState<Language>(preferences.language);
+ const [localOnly,setLocalOnly]=useState(preferences.localOnly);
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
  const session=useRef(conversation.id);
