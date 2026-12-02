@@ -357,3 +357,14 @@ async def workspace_review(body: CodeReviewRequest):
         raise HTTPException(status_code=422, detail="Workspace review input unavailable") from exc
     except (RuntimeError, TimeoutError) as exc:
         raise HTTPException(status_code=503, detail="Local review model unavailable") from exc
+
+
+@router.get("/integrations/github/{owner}/{repo}")
+async def github_repository(owner: str, repo: str):
+    from app.integrations.github import repository_metadata
+    try:
+        return await repository_metadata(owner, repo)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid repository identifier") from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail="GitHub repository unavailable") from exc
