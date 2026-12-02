@@ -11,6 +11,7 @@ export function VoiceControls({text,busy,onState}:{text:string;busy:boolean;onSt
  function stop(){clear();if(supported)window.speechSynthesis.cancel();setSpeaking(false);onState('idle');}
  useEffect(()=>()=>{if(active.current){clear();window.speechSynthesis.cancel();}},[]);
  useEffect(()=>{if(busy&&active.current){clear();window.speechSynthesis.cancel();setSpeaking(false);}},[busy]);
+ useEffect(()=>{const suspend=()=>{if(active.current)stop();};const visibility=()=>{if(document.hidden)suspend();};window.addEventListener('jarvis-suspend',suspend);document.addEventListener('visibilitychange',visibility);return()=>{window.removeEventListener('jarvis-suspend',suspend);document.removeEventListener('visibilitychange',visibility);};},[]);
  function play(){
   if(!supported||busy||!text||active.current)return;
   const parts=speechParts(text,language),voices=window.speechSynthesis.getVoices();
