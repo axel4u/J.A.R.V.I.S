@@ -9,7 +9,7 @@ export function useTaskEvents(){
  function connect(){
  if(disposed)return;
  setConnection('connecting');
- socket=new WebSocket(eventUrl());
+ try{socket=new WebSocket(eventUrl());}catch{setConnection('disconnected');timer=window.setTimeout(connect,3000);return;}
  socket.onopen=()=>{if(!disposed){setEvents([]);setConnection('connected');}};
  socket.onmessage=e=>{if(disposed||typeof e.data!=='string'||e.data.length>16000)return;try{const v=JSON.parse(e.data);if(!v||!['task.state','plan.state'].includes(v.type)||typeof v.plan_id!=='string'||typeof v.status!=='string'||(v.type==='task.state'&&(typeof v.task_id!=='string'||typeof v.agent!=='string')))return;setEvents(old=>[...old,{type:v.type,plan_id:v.plan_id,status:v.status,task_id:v.task_id,agent:v.agent,received:Date.now()}].slice(-200));}catch{/* ignore malformed events */}};
  socket.onerror=()=>socket?.close();
