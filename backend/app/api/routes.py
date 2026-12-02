@@ -285,3 +285,16 @@ async def get_plan(plan_id: str):
     if plan is None:
         raise HTTPException(status_code=404, detail="Plan not found")
     return plan
+
+
+@router.post("/tasks/tools")
+async def bounded_tools(body: ChatRequest):
+    """Explicit opt-in; only deterministic low-risk tools are available."""
+    from app.core.agent_loop import run_agent_loop
+    from app.core.task_service import _requires_approval
+    if _requires_approval(body.message, False):
+        raise HTTPException(status_code=422, detail="Consequential requests are not supported in this loop")
+    try:
+        return await run_agent_loop(body.message, body.provider, body.local_only)
+    except (ValueError, RuntimeError, TimeoutError) as exc:
+        raise HTTPException(status_code=422, detail="Bounded tool workflow could not complete") from exc
