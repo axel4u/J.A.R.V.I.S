@@ -15,7 +15,8 @@ router = APIRouter(prefix="/api/v1")
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
     conversation_id: str | None = None
-    mode: str = Field(default="chat", pattern="^(chat|reason|simulate)$")
+    mode: str = Field(default="chat", pattern="^(chat|reason|simulate|auto)$")
+    planner: str = Field(default="deterministic", pattern="^(deterministic|model)$")
     provider: str | None = Field(
         default=None,
         pattern="^(auto|openai|ollama)$",
@@ -56,6 +57,25 @@ async def providers():
 
 @router.post("/chat")
 async def chat(body: ChatRequest):
+    if body.mode == "auto":
+        from app.core.request_router import choose_mode
+        from app.core.task_service import _requires_approval
+        if not body.message.strip():
+            raise HTTPException(status_code=422, detail="Message cannot be empty")
+        decision = choose_mode(body.message)
+        if _requires_approval(body.message, False):
+            # Simulation cannot dispatch external actions.
+            return await simulate_tasks(TaskSimulationRequest(message=body.message))
+        if decision["mode"] == "clarify":
+            language = body.response_language if body.response_language != "auto" else decision["language"]
+            questions = {
+                "bengali": "আপনি কোন কাজটি আগে করতে চান? একটু বিস্তারিত বলবেন?",
+                "hindi": "आप कौन सा काम पहले करना चाहते हैं? कृपया थोड़ा स्पष्ट करें।",
+            }
+            return {"mode": "clarification", "execution_status": "not_executed",
+                    "reply": questions.get(language, "Which task should I prioritize? Please clarify your intended outcome."),
+                    "conversation_id": body.conversation_id}
+        body = body.model_copy(update={"mode": decision["mode"]})
     if body.mode == "reason":
         return await reason_tasks(ReasoningRequest(**body.model_dump()))
     if body.mode == "simulate":
@@ -195,7 +215,14 @@ async def reason_tasks(body: ReasoningRequest):
     from app.core.execution_coordinator import ExecutionCoordinator
     from app.core.task_service import _requires_approval
 
-    plan = decompose_request(body.message)
+    if body.planner == "model":
+        from app.core.cognitive_planner import propose_plan
+        try:
+            plan = await propose_plan(body.message, body.provider, body.local_only)
+        except (ValueError, RuntimeError, TimeoutError) as exc:
+            raise HTTPException(status_code=503, detail="Model planning failed; no tasks executed") from exc
+    else:
+        plan = decompose_request(body.message)
     for task in plan.tasks:
         task.requires_approval = _requires_approval(
             task.description, task.requires_approval
@@ -234,6 +261,7 @@ async def reason_tasks(body: ReasoningRequest):
                              "status": status})
     return {
         "mode": "reasoning_only",
+        "planner": body.planner,
         "plan_id": plan.plan_id,
         "status": status,
         "execution": report.to_dict(),
