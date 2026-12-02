@@ -323,3 +323,21 @@ async def delete_conversation_history(session_id: str):
                 "scope": "message history only; task and audit records retained"}
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/workspace/files")
+async def workspace_files(path: str = "."):
+    from app.core.workspace import list_workspace
+    try:
+        return {"entries": list_workspace(path)}
+    except (ValueError, OSError) as exc:
+        raise HTTPException(status_code=422, detail="Workspace path unavailable") from exc
+
+
+@router.get("/workspace/read")
+async def workspace_read(path: str):
+    from app.core.workspace import read_workspace_file
+    try:
+        return {"path": path, "content": read_workspace_file(path)}
+    except (ValueError, OSError) as exc:
+        raise HTTPException(status_code=422, detail="Workspace file unavailable") from exc
