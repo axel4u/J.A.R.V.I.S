@@ -54,10 +54,19 @@ def test_approval_is_recorded_but_not_executed():
     assert response.json()["status"] == "approved"
     assert response.json()["execution"] == "not_executed"
 
-def test_provider_router_local_only():
+def test_provider_router_local_only(monkeypatch):
+    from app.config import Settings
+    monkeypatch.setattr('app.providers.router.get_settings', lambda: Settings(_env_file=None, cloud_only=False, local_only=True))
     from app.providers.router import select_provider
     provider = select_provider(local_only=True)
     assert provider.name == "ollama"
+
+def test_cloud_only_rejects_local_request(monkeypatch):
+    from app.config import Settings
+    from app.providers.router import select_provider
+    monkeypatch.setattr('app.providers.router.get_settings', lambda: Settings(_env_file=None, cloud_only=True))
+    with pytest.raises(RuntimeError):
+        select_provider(local_only=True)
 
 def test_provider_status_does_not_expose_key():
     data = client.get("/api/v1/providers").json()

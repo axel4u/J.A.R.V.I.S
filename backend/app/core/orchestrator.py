@@ -38,6 +38,7 @@ class Orchestrator:
         requested_provider: str | None = None,
         local_only: bool = False,
         response_language: str = "auto",
+        on_delta=None,
     ):
 
         # 1. Initialize conversation
@@ -94,6 +95,33 @@ class Orchestrator:
                 "execution_status": "awaiting_approval",
             }
 
+        # Live retrieval never delegates tool execution or source URLs to the model.
+        from app.core.live_internet import classify_live, retrieve, render_sources
+        kind = classify_live(message)
+        if kind:
+            try:
+                if kind in {"weather", "sports"}:
+                    from app.core.live_feeds import answer_feed
+                    reply = await answer_feed(message, kind, consent=not local_only,
+                        local_only=local_only, language=detected_language if response_language=="auto" else response_language)
+                else:
+                    evidence = await retrieve(message, kind, consent=not local_only, local_only=local_only)
+                    reply = render_sources(evidence)
+                    import os
+                    if os.getenv("JARVIS_GROUNDED_SELECTION_ENABLED")=="1" and requested_provider in (None,"auto","groq"):
+                        from app.core.grounded_selection import grounded_answer
+                        try:
+                            reply = await grounded_answer(message, evidence, select_provider("groq", False))
+                        except RuntimeError:
+                            pass
+            except (PermissionError, RuntimeError, ValueError, KeyError, TypeError, AttributeError):
+                reply = "Live information is unavailable. Check internet consent and search configuration. I will not guess current facts."
+            db.add_message(conversation_id, "assistant", reply, agent=agent, provider="live_search")
+            return {"conversation_id": conversation_id, "agent": agent,
+                    "detected_language": detected_language, "intent": intent, "script": script,
+                    "provider": "live_search", "reply": reply, "approval_required": False,
+                    "approval": None, "execution_status": "responded"}
+
         # 5. Select provider only after safety check
         provider = select_provider(
             requested_provider,
@@ -118,7 +146,8 @@ class Orchestrator:
             + " "
             "Never claim to have performed actions or accessed "
             "tools that are not connected. "
-            "Do not expose secrets. "
+             "Do not expose secrets. "
+            "Preserve proper names exactly; ask for clarification if a name is ambiguous. Never substitute a different team or person without confirmation. "
             "Ask before consequential external actions. "
             f"Detected user intent: {intent}. "
             f"Selected specialist agent: {agent}. "
@@ -129,10 +158,14 @@ class Orchestrator:
         )
 
         # 8. Generate response
-        reply = await provider.generate(
-            system_prompt,
-            history,
-        )
+        if on_delta is not None and requested_provider == "groq" and hasattr(provider, "stream"):
+            chunks = []
+            async for delta in provider.stream(system_prompt, history):
+                chunks.append(delta)
+                await on_delta(delta)
+            reply = "".join(chunks)
+        else:
+            reply = await provider.generate(system_prompt, history)
 
         # 9. Store assistant response
         db.add_message(

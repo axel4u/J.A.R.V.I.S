@@ -6,7 +6,11 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "desktop:dev": "npm run desktop:icons && tauri dev",
+    "desktop:build": "npm run desktop:icons && tauri build --no-bundle",
+    "desktop:package": "npm run desktop:icons && tauri build --bundles nsis",
+    "desktop:icons": "tauri icon src-tauri/branding/jarvis.svg"
   },
   "dependencies": {
     "react": "19.1.0",
@@ -16,6 +20,7 @@
     "@types/react": "19.1.0",
     "@types/react-dom": "19.1.0",
     "typescript": "5.8.3",
-    "vite": "6.3.5"
+    "vite": "6.3.5",
+    "@tauri-apps/cli": "^2.0.0"
   }
 }

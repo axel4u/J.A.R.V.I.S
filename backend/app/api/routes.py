@@ -19,7 +19,7 @@ class ChatRequest(BaseModel):
     planner: str = Field(default="deterministic", pattern="^(deterministic|model)$")
     provider: str | None = Field(
         default=None,
-        pattern="^(auto|openai|ollama)$",
+        pattern="^(auto|openai|ollama|groq|gemini)$",
     )
     local_only: bool = False
     response_language: str = Field(
@@ -355,6 +355,8 @@ async def workspace_read(path: str):
 
 
 class CodeReviewRequest(BaseModel):
+    cloud_consent: bool = False
+    source_sha256: str = Field(default='', max_length=64)
     path: str = Field(min_length=1, max_length=1024)
     question: str = Field(default="Review this file for bugs and improvements", min_length=1, max_length=2000)
 
@@ -363,11 +365,11 @@ class CodeReviewRequest(BaseModel):
 async def workspace_review(body: CodeReviewRequest):
     from app.core.code_review import review_file
     try:
-        return await review_file(body.path, body.question)
+        return await review_file(body.path, body.question, body.cloud_consent, body.source_sha256) if body.cloud_consent else await review_file(body.path, body.question)
     except (ValueError, OSError) as exc:
         raise HTTPException(status_code=422, detail="Workspace review input unavailable") from exc
     except (RuntimeError, TimeoutError) as exc:
-        raise HTTPException(status_code=503, detail="Local review model unavailable") from exc
+        raise HTTPException(status_code=503, detail="Review model unavailable") from exc
 
 
 @router.get("/integrations/github/{owner}/{repo}")
@@ -396,6 +398,7 @@ from app.core.evidence_review import Evidence
 
 
 class EvidenceRequest(BaseModel):
+    cloud_consent: bool = False
     question: str = Field(min_length=1, max_length=2000)
     evidence: list[Evidence] = Field(min_length=1, max_length=5)
 
@@ -404,6 +407,63 @@ class EvidenceRequest(BaseModel):
 async def research_evidence(body: EvidenceRequest):
     from app.core.evidence_review import review_evidence
     try:
-        return await review_evidence(body.question, body.evidence, "ollama", True)
+        return await review_evidence(body.question, body.evidence, "groq" if body.cloud_consent else "ollama", not body.cloud_consent)
     except (ValueError, RuntimeError, TimeoutError) as exc:
         raise HTTPException(status_code=422, detail="Evidence review could not complete") from exc
+
+
+@router.post("/chat/stream")
+async def stream_chat(body: ChatRequest):
+    import asyncio
+    import json
+    from fastapi.responses import StreamingResponse
+    if body.mode != "chat" or body.provider != "groq" or body.local_only or get_settings().local_only:
+        raise HTTPException(422, "Streaming requires explicit Groq cloud chat")
+    async def events():
+        queue = asyncio.Queue(maxsize=16)
+        async def delta(text):
+            await queue.put({"type": "delta", "text": text})
+        async def run():
+            try:
+                result = await orchestrator.handle(message=body.message, conversation_id=body.conversation_id,
+                    requested_provider="groq", local_only=False, response_language=body.response_language, on_delta=delta)
+                await queue.put({"type": "done", "result": result})
+            except Exception:
+                await queue.put({"type": "error", "message": "Cloud response interrupted"})
+        task = asyncio.create_task(run())
+        try:
+            while True:
+                event = await queue.get()
+                yield json.dumps(event, ensure_ascii=False) + "\n"
+                if event["type"] != "delta":
+                    break
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+    return StreamingResponse(events(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
+
+
+class ProviderProbe(BaseModel):
+    provider: str = Field(pattern="^(groq|gemini)$")
+    cloud_consent: bool = False
+
+@router.post("/providers/probe")
+async def probe_provider(body: ProviderProbe):
+    import time
+    from app.providers.router import select_provider
+    if not body.cloud_consent or get_settings().local_only:
+        raise HTTPException(403, "Cloud probe requires consent")
+    started = time.monotonic()
+    try:
+        provider = select_provider(body.provider, False)
+        reply = await provider.generate("Reply with OK only.", [{"role": "user", "content": "Connectivity test"}])
+        return {"provider": body.provider, "inference": bool(reply.strip()), "elapsed_ms": round((time.monotonic()-started)*1000)}
+    except RuntimeError:
+        return {"provider": body.provider, "inference": False, "elapsed_ms": round((time.monotonic()-started)*1000)}
+
+
+@router.get("/internet/status")
+async def internet_status():
+    import os
+    return {"enabled": os.getenv("JARVIS_INTERNET_ENABLED") == "1" and not get_settings().local_only,
+            "weather": True, "sports": bool(os.getenv("FOOTBALL_DATA_API_KEY")), "search": bool(os.getenv("TAVILY_API_KEY"))}

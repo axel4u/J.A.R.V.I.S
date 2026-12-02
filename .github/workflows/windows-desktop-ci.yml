@@ -1,0 +1,51 @@
+name: Windows Desktop CI
+on:
+  workflow_dispatch:
+  push:
+    branches: ['development/phase-4-voice-desktop']
+    paths: ['frontend/**', 'backend/**', '.github/workflows/windows-desktop-ci.yml']
+  pull_request:
+    branches: [main]
+    paths:
+      - 'frontend/**'
+      - 'backend/**'
+      - '.github/workflows/windows-desktop-ci.yml'
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm install --no-audit --no-fund
+      - run: node --experimental-strip-types --test tests/voiceLifecycle.test.mjs tests/voiceLanguage.test.mjs
+      - run: npm run desktop:icons
+      - run: npm run build
+      - run: cargo test --manifest-path src-tauri/Cargo.toml
+      - run: npm run desktop:package
+      - name: Verify installer and generate checksums
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem src-tauri/target/release/bundle/nsis -Filter *.exe -File)
+          if ($files.Count -eq 0) { throw "NSIS installer missing" }
+          foreach ($file in $files) {
+            if ($file.Length -lt 1024) { throw "Installer unexpectedly small" }
+            $hash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLower()
+            "$hash  $($file.Name)" | Set-Content -Encoding ascii "$($file.FullName).sha256"
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-windows-nsis
+          path: |
+            frontend/src-tauri/target/release/bundle/nsis/*.exe
+            frontend/src-tauri/target/release/bundle/nsis/*.sha256
+          if-no-files-found: error
+          retention-days: 14

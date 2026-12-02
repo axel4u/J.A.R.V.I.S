@@ -12,8 +12,8 @@ export function NeuralOrb({state,motion=true}:{state:OrbState;motion?:boolean}){
   const stop=()=>{cancelAnimationFrame(frame);frame=0;};
   const draw=(time:number)=>{
    frame=0;if(disposed)return;
-   if(motion&&!reduced.matches&&time-lastDraw<1000/30-1){if(visible&&!document.hidden)frame=requestAnimationFrame(draw);return;}lastDraw=time;
-   const w=el.clientWidth,h=el.clientHeight,dpr=Math.min(window.devicePixelRatio||1,2);
+   if(motion&&!reduced.matches&&time-lastDraw<1000/(state==='idle'?12:24)-1){if(visible&&!document.hidden)frame=requestAnimationFrame(draw);return;}lastDraw=time;
+   const w=el.clientWidth,h=el.clientHeight,dpr=Math.min(window.devicePixelRatio||1,1.5);
    if(w&&h){if(el.width!==Math.round(w*dpr)||el.height!==Math.round(h*dpr)){el.width=Math.round(w*dpr);el.height=Math.round(h*dpr);}
    ctx.setTransform(dpr,0,0,dpr,0,0);renderEnergy(ctx,w,h,!motion||reduced.matches?0:time,state);}
    if(visible&&!document.hidden&&motion&&!reduced.matches)frame=requestAnimationFrame(draw);
