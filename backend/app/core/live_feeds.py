@@ -88,7 +88,7 @@ async def answer_feed(query, kind, *, consent, local_only=False, language="engli
     if kind=="weather":
         match = re.search(r"(?:weather|forecast)\s+(?:in|for)\s+([^?]+)", query, re.I)
         if not match:
-            match = re.search(r"^(.+?)(?:ের|র)\s+আবহাও[য়য়]া", query) or re.search(r"^(.+?)\s+(?:का|में)\s+मौसम", query)
+            match = re.search(r"^(.+?)(?:ের|র)\s+আবহাও(?:য়া|য়া)", query) or re.search(r"^(.+?)\s+(?:का|में)\s+मौसम", query)
         if not match:
             return clarify(language, kind)
         city = match.group(1).strip()
@@ -114,7 +114,7 @@ async def answer_feed(query, kind, *, consent, local_only=False, language="engli
         forecast=[]
         for day, low, high, rain in zip(daily.get("time",[])[:3],daily.get("temperature_2m_min",[])[:3],daily.get("temperature_2m_max",[])[:3],daily.get("precipitation_probability_max",[])[:3]):
             forecast.append(f"{day}: {low}–{high} °C; maximum precipitation probability {rain}%")
-        return "\\n".join([f'{p["name"]}, {p.get("country","")}: {c["temperature_2m"]} °C; humidity {c["relative_humidity_2m"]}%; wind {c["wind_speed_10m"]} km/h. Model time: {c["time"]} ({data.get("timezone","unknown")}). Retrieved {stamp}. [1] Weather data by Open-Meteo https://open-meteo.com/ (CC BY 4.0; formatted from API data).', *forecast, 'https://creativecommons.org/licenses/by/4.0/'])
+        return "\n".join([f'{p["name"]}, {p.get("country","")}: {c["temperature_2m"]} °C; humidity {c["relative_humidity_2m"]}%; wind {c["wind_speed_10m"]} km/h. Model time: {c["time"]} ({data.get("timezone","unknown")}). Retrieved {stamp}. [1] Weather data by Open-Meteo https://open-meteo.com/ (CC BY 4.0; formatted from API data).', *forecast, 'https://creativecommons.org/licenses/by/4.0/'])
     if kind=="sports":
         wanted=teams(query)
         if len(wanted)!=2:
