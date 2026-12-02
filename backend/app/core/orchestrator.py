@@ -100,9 +100,14 @@ class Orchestrator:
         kind = classify_live(message)
         if kind:
             try:
-                evidence = await retrieve(message, kind, consent=not local_only, local_only=local_only)
-                reply = render_sources(evidence)
-            except (PermissionError, RuntimeError, ValueError):
+                if kind in {"weather", "sports"}:
+                    from app.core.live_feeds import answer_feed
+                    reply = await answer_feed(message, kind, consent=not local_only,
+                        local_only=local_only, language=detected_language if response_language=="auto" else response_language)
+                else:
+                    evidence = await retrieve(message, kind, consent=not local_only, local_only=local_only)
+                    reply = render_sources(evidence)
+            except (PermissionError, RuntimeError, ValueError, KeyError, TypeError, AttributeError):
                 reply = "Live information is unavailable. Check internet consent and search configuration. I will not guess current facts."
             db.add_message(conversation_id, "assistant", reply, agent=agent, provider="live_search")
             return {"conversation_id": conversation_id, "agent": agent,
