@@ -36,7 +36,9 @@ def validate_proposal(raw: str, message: str) -> TaskPlan:
              requires_approval=_requires_approval(t.description, request_requires_approval))
         for t in proposal.tasks
     ]
-    return TaskPlan(str(uuid4()), message, tasks)
+    plan = TaskPlan(str(uuid4()), message, tasks)
+    plan.validate()
+    return plan
 
 
 async def propose_plan(message: str, requested_provider=None, local_only=False) -> TaskPlan:
