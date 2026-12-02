@@ -136,3 +136,41 @@ async def simulate_tasks(body: TaskSimulationRequest):
         return await task_service.prepare_and_simulate(body.message)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+# Local development only. Authentication is required before public exposure.
+from typing import Any
+from app.config import get_settings
+from app.core.builtin_tools import register_builtin_tools
+from app.core.tool_registry import tool_registry
+from app.core.tool_gateway import tool_gateway, ToolValidationError, ToolExecutionError
+
+
+class ToolInvocation(BaseModel):
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    approval_id: str | None = None
+
+
+def _development_tools():
+    if get_settings().app_env != "development":
+        raise HTTPException(status_code=404, detail="Not found")
+    register_builtin_tools(tool_registry)
+
+
+@router.get("/tools")
+async def discover_tools():
+    _development_tools()
+    return {"tools": [tool_registry.describe(t.name)
+                      for t in tool_registry.list_tools()]}
+
+
+@router.post("/tools/{tool_name}/invoke")
+async def invoke_tool(tool_name: str, body: ToolInvocation):
+    _development_tools()
+    try:
+        return await tool_gateway.invoke(tool_name, body.arguments, body.approval_id)
+    except ToolValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ToolExecutionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
