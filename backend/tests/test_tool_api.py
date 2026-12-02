@@ -22,5 +22,13 @@ def test_tool_discovery_and_execution(monkeypatch):
 def test_tools_disabled_outside_development(monkeypatch):
     monkeypatch.setattr(routes.get_settings(), "app_env", "production")
     with TestClient(app) as client:
-        assert client.get("/api/v1/tools").status_code == 404
-        assert client.post("/api/v1/tools/utc_time/invoke", json={}).status_code == 404
+        assert client.get("/api/v1/tools").status_code == 403
+        assert client.post("/api/v1/tools/utc_time/invoke", json={}).status_code == 403
+
+
+def test_production_boundary(monkeypatch):
+    monkeypatch.setattr(routes.get_settings(), "app_env", "production")
+    with TestClient(app) as client:
+        assert client.get("/health").status_code == 200
+        assert client.get("/api/v1/approvals").status_code == 403
+        assert client.post("/api/v1/chat", json={"message": "Hello"}).status_code == 403
