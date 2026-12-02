@@ -53,3 +53,27 @@ async def transcribe(request: Request, language: str = "auto"):
             raise
         except Exception:
             raise HTTPException(503, "Local transcription unavailable") from None
+
+
+from pydantic import BaseModel, Field
+from fastapi.responses import Response
+from app.core.cloud_tts import synthesize
+
+class SpeechRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=200)
+    language: str = Field(pattern="^en$")
+    cloud_consent: bool = False
+
+@router.post("/speak")
+async def speak(body: SpeechRequest, request: Request):
+    if get_settings().local_only or os.environ.get("JARVIS_CLOUD_TTS_ENABLED") != "1" or not body.cloud_consent:
+        raise HTTPException(403, "Cloud speech disabled or consent missing")
+    if request.headers.get("origin") not in (None, "http://localhost:3000", "http://127.0.0.1:3000", "http://tauri.localhost"):
+        raise HTTPException(403, "Origin not allowed")
+    if any("\u0900" <= c <= "\u09ff" for c in body.text):
+        raise HTTPException(422, "Hindi and Bengali scripts are not supported")
+    try:
+        audio = await synthesize(body.text)
+    except RuntimeError:
+        raise HTTPException(503, "Cloud speech unavailable") from None
+    return Response(audio, media_type="audio/wav", headers={"Cache-Control":"no-store"})
