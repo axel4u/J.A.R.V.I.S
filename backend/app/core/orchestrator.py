@@ -38,6 +38,7 @@ class Orchestrator:
         requested_provider: str | None = None,
         local_only: bool = False,
         response_language: str = "auto",
+        on_delta=None,
     ):
 
         # 1. Initialize conversation
@@ -129,10 +130,14 @@ class Orchestrator:
         )
 
         # 8. Generate response
-        reply = await provider.generate(
-            system_prompt,
-            history,
-        )
+        if on_delta is not None and requested_provider == "groq" and hasattr(provider, "stream"):
+            chunks = []
+            async for delta in provider.stream(system_prompt, history):
+                chunks.append(delta)
+                await on_delta(delta)
+            reply = "".join(chunks)
+        else:
+            reply = await provider.generate(system_prompt, history)
 
         # 9. Store assistant response
         db.add_message(
