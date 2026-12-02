@@ -21,6 +21,7 @@ export function ChatPanel({onState,conversation,onMessages,onNew,onBusy,preferen
  const [wakeNotice,setWakeNotice]=useState(()=>new URLSearchParams(window.location.search).get('wake')==='1');
  useEffect(()=>{if(wakeNotice){const url=new URL(window.location.href);url.searchParams.delete('wake');window.history.replaceState(null,'',url);}},[wakeNotice]);
  useEffect(()=>()=>{active.current?.abort();active.current=null;if(lease.current)voiceLifecycle.release(lease.current);},[]);
+ useEffect(()=>{const quick=()=>{setWakeNotice(true);document.getElementById('chat-draft')?.focus();};window.addEventListener('jarvis-quick-voice',quick);return()=>window.removeEventListener('jarvis-quick-voice',quick);},[]);
  async function submit(e:FormEvent<HTMLFormElement>){
  e.preventDefault();const text=draft.trim();if(!text||active.current||voiceBusy)return;
  const token=voiceLifecycle.acquire('chat',()=>{});if(!token)return;lease.current=token;
