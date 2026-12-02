@@ -18,10 +18,10 @@ export function ChatPanel({onState,conversation,onMessages,onNew,onBusy,preferen
  e.preventDefault();const text=draft.trim();if(!text||active.current)return;
  const controller=new AbortController();active.current=controller;
  const timeout=window.setTimeout(()=>controller.abort(),150000);
- setBusy(true);onBusy(true);setError('');setDraft('');const next:Message[]=[...messages,{role:'user',text}];setMessages(next);onMessages(session.current,next);onState('thinking');
+ setBusy(true);onBusy(true);setError('');setDraft('');const next:Message[]=[...messages,{role:'user' as const,text}].slice(-100);setMessages(next);onMessages(session.current,next);onState('thinking');
  try{const result=await sendChat(text,session.current,provider,localOnly,language,controller.signal);
  if(active.current!==controller)return;
- if(result.conversation_id!==session.current)throw new Error('Unexpected conversation ID');const updated:Message[]=[...next,{role:'assistant',text:result.reply,meta:result.agent+' · '+result.provider+(result.approval_required?' · Approval required; no action executed':'')}];setMessages(updated);onMessages(session.current,updated);onState(result.approval_required?'approval':'idle');
+ if(result.conversation_id!==session.current)throw new Error('Unexpected conversation ID');const updated:Message[]=[...next,{role:'assistant' as const,text:result.reply,meta:result.agent+' · '+result.provider+(result.approval_required?' · Approval required; no action executed':'')}].slice(-100);setMessages(updated);onMessages(session.current,updated);onState(result.approval_required?'approval':'idle');
  }catch(err){if(active.current!==controller)return;setError(controller.signal.aborted?'Request stopped or timed out. The server may still be processing it.':err instanceof Error?err.message:'Request failed.');onState('error');}
  finally{window.clearTimeout(timeout);if(active.current===controller){active.current=null;setBusy(false);onBusy(false);}}
  }
