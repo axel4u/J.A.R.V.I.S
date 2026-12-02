@@ -17,12 +17,18 @@ class OpenAIProvider:
     async def generate(self, system_prompt: str, messages: list[dict]) -> str:
         # Responses API is the recommended interface for new OpenAI integrations.
         input_items = [{"role": m["role"], "content": m["content"]} for m in messages]
-        response = await self.client.responses.create(
-            model=self.model,
-            instructions=system_prompt,
-            input=input_items,
-        )
+        from openai import APIError
+        try:
+            response = await self.client.responses.create(
+                model=self.model,
+                instructions=system_prompt,
+                input=input_items,
+            )
+        except APIError as exc:
+            raise RuntimeError("OpenAI request failed. Check model access, credentials and connectivity.") from exc
+        finally:
+            await self.client.close()
         output = getattr(response, "output_text", None)
-        if not output:
+        if not isinstance(output, str) or not output.strip():
             raise RuntimeError("OpenAI returned no text output.")
         return output

@@ -207,3 +207,30 @@ async def test_approval_linked_to_unknown_task_cannot_resume():
 
     with pytest.raises(ValueError, match="does not reference a task"):
         await service.resume_approved_task(invalid_approval["id"])
+
+@pytest.mark.asyncio
+async def test_concurrent_resume_claim():
+    import asyncio
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    calls = []
+
+    async def handler(task):
+        calls.append(task.task_id)
+        entered.set()
+        await release.wait()
+        return "SIMULATED"
+
+    service = TaskService(ExecutionCoordinator({"communication": handler}))
+    result = await service.prepare_and_simulate("Send an email to the recruiter")
+    approval_id = result["approvals"][0]["approval"]["id"]
+    approval_store.decide(approval_id, "approve", "Simulation only")
+    first = asyncio.create_task(service.resume_approved_task(approval_id))
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=2)
+        with pytest.raises(ValueError, match="another resume"):
+            await service.resume_approved_task(approval_id)
+    finally:
+        release.set()
+        await asyncio.wait_for(first, timeout=2)
+    assert len(calls) == 1

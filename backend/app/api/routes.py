@@ -15,6 +15,7 @@ router = APIRouter(prefix="/api/v1")
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
     conversation_id: str | None = None
+    mode: str = Field(default="chat", pattern="^(chat|reason|simulate)$")
     provider: str | None = Field(
         default=None,
         pattern="^(auto|openai|ollama)$",
@@ -55,6 +56,10 @@ async def providers():
 
 @router.post("/chat")
 async def chat(body: ChatRequest):
+    if body.mode == "reason":
+        return await reason_tasks(ReasoningRequest(**body.model_dump()))
+    if body.mode == "simulate":
+        return await simulate_tasks(TaskSimulationRequest(message=body.message))
     try:
         return await orchestrator.handle(
             message=body.message,
@@ -124,3 +129,131 @@ async def resume_approved_task(approval_id: str):
             status_code=409,
             detail=str(exc),
         ) from exc
+
+class TaskSimulationRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=8000)
+
+
+@router.post("/tasks/simulate")
+async def simulate_tasks(body: TaskSimulationRequest):
+    """Prepare and persist a task plan without real-world execution."""
+    try:
+        return await task_service.prepare_and_simulate(body.message)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+# Local development only. Authentication is required before public exposure.
+from typing import Any
+from app.config import get_settings
+from app.core.builtin_tools import register_builtin_tools
+from app.core.tool_registry import tool_registry
+from app.core.tool_gateway import tool_gateway, ToolValidationError, ToolExecutionError
+
+
+class ToolInvocation(BaseModel):
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    approval_id: str | None = None
+
+
+def _development_tools():
+    if get_settings().app_env != "development":
+        raise HTTPException(status_code=404, detail="Not found")
+    register_builtin_tools(tool_registry)
+
+
+@router.get("/tools")
+async def discover_tools():
+    _development_tools()
+    return {"tools": [tool_registry.describe(t.name)
+                      for t in tool_registry.list_tools()]}
+
+
+@router.post("/tools/{tool_name}/invoke")
+async def invoke_tool(tool_name: str, body: ToolInvocation):
+    _development_tools()
+    try:
+        return await tool_gateway.invoke(tool_name, body.arguments, body.approval_id)
+    except ToolValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ToolExecutionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+class ReasoningRequest(ChatRequest):
+    """Explicit reasoning-only workflow; external actions remain simulated separately."""
+
+
+@router.post("/tasks/reason")
+async def reason_tasks(body: ReasoningRequest):
+    if get_settings().app_env != "development":
+        raise HTTPException(status_code=404, detail="Not found")
+    if not body.message.strip():
+        raise HTTPException(status_code=422, detail="Message cannot be empty")
+    from app.agents.executor import build_agent_handlers
+    from app.core.decomposer import decompose_request
+    from app.core.execution_coordinator import ExecutionCoordinator
+    from app.core.task_service import _requires_approval
+
+    plan = decompose_request(body.message)
+    for task in plan.tasks:
+        task.requires_approval = _requires_approval(
+            task.description, task.requires_approval
+        )
+    from app.core.database import db
+    from app.core.events import event_hub
+    from app.core.task_service import _determine_plan_status
+
+    db.save_task_plan(plan.plan_id, plan.user_request, status="running")
+    for task in plan.tasks:
+        db.save_task({"plan_id": plan.plan_id, "task_id": task.task_id,
+                      "description": task.description, "agent": task.agent,
+                      "dependencies": task.dependencies, "priority": task.priority,
+                      "requires_approval": task.requires_approval})
+
+    async def on_state(task):
+        db.update_task(task.task_id, task.status.value, task.result,
+                       task.error, plan_id=plan.plan_id)
+        await event_hub.publish({"type": "task.state", "plan_id": plan.plan_id,
+                                 "task_id": task.task_id, "agent": task.agent,
+                                 "status": task.status.value})
+
+    coordinator = ExecutionCoordinator(
+        handlers=build_agent_handlers(body.provider, body.local_only,
+                                      body.response_language, body.message),
+        on_task_state=on_state,
+    )
+    try:
+        report = await coordinator.run(plan)
+    except BaseException:
+        db.update_plan_status(plan.plan_id, "failed")
+        raise
+    status = _determine_plan_status(report)
+    db.update_plan_status(plan.plan_id, status)
+    await event_hub.publish({"type": "plan.state", "plan_id": plan.plan_id,
+                             "status": status})
+    return {
+        "mode": "reasoning_only",
+        "plan_id": plan.plan_id,
+        "status": status,
+        "execution": report.to_dict(),
+        "tasks": [
+            {"task_id": task.task_id, "agent": task.agent,
+             "description": task.description, "status": task.status.value,
+             "result": task.result, "error": task.error}
+            for task in plan.tasks
+        ],
+        "message": "Reasoning only; no external actions were performed. "
+                   "Blocked tasks cannot be resumed through this endpoint.",
+    }
+
+
+@router.get("/tasks/{plan_id}")
+async def get_plan(plan_id: str):
+    from app.core.database import db
+    if get_settings().app_env != "development":
+        raise HTTPException(status_code=404, detail="Not found")
+    plan = db.get_task_plan(plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="Plan not found")
+    return plan

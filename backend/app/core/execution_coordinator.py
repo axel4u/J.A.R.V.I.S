@@ -50,12 +50,21 @@ class ExecutionCoordinator:
         self,
         handlers: dict[str, AgentHandler] | None = None,
         max_concurrency: int = 3,
+        on_task_state: Callable[[Task], Any] | None = None,
     ) -> None:
         if max_concurrency < 1:
             raise ValueError("max_concurrency must be at least 1")
 
         self.handlers = handlers or {}
+        self.simulation_mode = handlers is None
         self.max_concurrency = max_concurrency
+        self.on_task_state = on_task_state
+
+    async def _notify(self, task: Task) -> None:
+        if self.on_task_state is not None:
+            result = self.on_task_state(task)
+            if inspect.isawaitable(result):
+                await result
 
     async def _execute_one(
         self,
@@ -64,10 +73,14 @@ class ExecutionCoordinator:
     ) -> None:
         async with semaphore:
             task.status = TaskStatus.RUNNING
-
-            handler = self.handlers.get(task.agent, _simulated_agent)
+            await self._notify(task)
 
             try:
+                handler = self.handlers.get(task.agent)
+                if handler is None:
+                    if not self.simulation_mode:
+                        raise RuntimeError(f"No handler registered for agent {task.agent}")
+                    handler = _simulated_agent
                 if inspect.iscoroutinefunction(handler):
                     result = await handler(task)
                 else:
@@ -83,6 +96,8 @@ class ExecutionCoordinator:
             except Exception as exc:
                 task.error = str(exc)
                 task.status = TaskStatus.FAILED
+
+            await self._notify(task)
 
     async def run(
         self,
@@ -105,6 +120,7 @@ class ExecutionCoordinator:
         execution_batches: list[list[str]] = []
 
         while True:
+            cancelled_this_pass = False
             # Cancel tasks whose dependencies have failed or been cancelled.
             for task in plan.tasks:
                 if task.status not in {
@@ -124,8 +140,10 @@ class ExecutionCoordinator:
                     in {TaskStatus.FAILED, TaskStatus.CANCELLED}
                     for dependency in dependencies
                 ):
+                    cancelled_this_pass = True
                     task.status = TaskStatus.CANCELLED
                     task.error = "A required dependency failed or was cancelled."
+                    await self._notify(task)
 
             # Find tasks whose dependencies are all complete.
             runnable: list[Task] = []
@@ -153,13 +171,21 @@ class ExecutionCoordinator:
                     task.requires_approval
                     and task.task_id not in approved
                 ):
-                    task.status = TaskStatus.WAITING_APPROVAL
+                    if task.status != TaskStatus.WAITING_APPROVAL:
+                        task.status = TaskStatus.WAITING_APPROVAL
+                        await self._notify(task)
                     continue
 
+                task.dependency_results = {
+                    dependency.task_id: dependency.result or ""
+                    for dependency in dependencies
+                }
                 task.status = TaskStatus.READY
                 runnable.append(task)
 
             if not runnable:
+                if cancelled_this_pass:
+                    continue
                 break
 
             runnable.sort(
