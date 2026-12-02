@@ -14,6 +14,7 @@ export function Microphone({disabled,language,onText,onState,onBusy}:{disabled:b
  function release(){const c=capture.current;capture.current=null;if(!c)return null;clearInterval(c.timer);clearInterval(c.meterTimer);c.analyser.disconnect();resetMeter();c.node.onaudioprocess=null;c.node.disconnect();c.source.disconnect();c.stream.getTracks().forEach(t=>t.stop());void c.context.close().catch(()=>{});return c;}
  useEffect(()=>()=>{generation.current++;release();unlock();request.current?.abort();},[]);
  function cancel(){generation.current++;release();request.current?.abort();request.current=null;unlock();setPhase('idle');onBusy(false);onState('idle');setError('Recording discarded.');}
+ useEffect(()=>{const suspend=()=>{if(lease.current)cancel();};const visibility=()=>{if(document.hidden)suspend();};window.addEventListener('jarvis-suspend',suspend);document.addEventListener('visibilitychange',visibility);return()=>{window.removeEventListener('jarvis-suspend',suspend);document.removeEventListener('visibilitychange',visibility);};},[]);
  async function finish(){
   const c=release();if(!c)return;
   const id=generation.current,controller=new AbortController();request.current=controller;
@@ -23,7 +24,7 @@ export function Microphone({disabled,language,onText,onState,onBusy}:{disabled:b
    const {text,language:detected}=await transcribeAudio(encodeWav(samples,c.context.sampleRate),language,controller.signal);
    if(id!==generation.current)return;if(text.trim()){onText(text);setError('Transcription language: '+detected+' · review before sending.');}else setError('No speech detected.');onState('idle');
   }catch(e){if(id===generation.current){setError(controller.signal.aborted?'Transcription stopped or timed out; local inference may continue.':e instanceof Error?e.message:'Transcription failed');onState('error');}}
-  finally{clearTimeout(timeout);if(id===generation.current){request.current=null;setPhase('idle');onBusy(false);}}
+  finally{clearTimeout(timeout);if(id===generation.current){request.current=null;unlock();setPhase('idle');onBusy(false);}}
  }
  async function start(){
   if(disabled||phase!=='idle')return;
