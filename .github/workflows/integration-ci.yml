@@ -1,6 +1,8 @@
 name: Integration CI
 on:
   workflow_dispatch:
+  push:
+    branches: ['development/phase-2-intelligence', main]
   pull_request:
     branches: [main, 'development/phase-2-intelligence']
     types: [opened, synchronize, reopened, ready_for_review, edited]
