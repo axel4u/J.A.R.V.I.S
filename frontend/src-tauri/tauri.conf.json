@@ -25,6 +25,20 @@
     }
   },
   "bundle": {
-    "active": false
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "publisher": "JARVIS Project",
+    "shortDescription": "Personal AI command center",
+    "longDescription": "Local-first personal AI desktop command center. Separate backend required.",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      },
+      "webviewInstallMode": {
+        "type": "offlineInstaller"
+      }
+    }
   }
 }
