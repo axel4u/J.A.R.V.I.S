@@ -124,3 +124,15 @@ async def resume_approved_task(approval_id: str):
             status_code=409,
             detail=str(exc),
         ) from exc
+
+class TaskSimulationRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=8000)
+
+
+@router.post("/tasks/simulate")
+async def simulate_tasks(body: TaskSimulationRequest):
+    """Prepare and persist a task plan without real-world execution."""
+    try:
+        return await task_service.prepare_and_simulate(body.message)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
