@@ -23,11 +23,12 @@ export function Microphone({disabled,language,onText,onState,onBusy}:{disabled:b
   try{const samples=new Float32Array(c.count);let offset=0;for(const chunk of c.chunks){samples.set(chunk,offset);offset+=chunk.length;}c.chunks.length=0;
    const {text,language:detected}=await transcribeAudio(encodeWav(samples,c.context.sampleRate),language,controller.signal);
    if(id!==generation.current)return;if(text.trim()){onText(text);setError('Transcription language: '+detected+' · review before sending.');}else setError('No speech detected.');onState('idle');
-  }catch(e){if(id===generation.current){setError(controller.signal.aborted?'Transcription stopped or timed out; local inference may continue.':e instanceof Error?e.message:'Transcription failed');onState('error');}}
+  }catch(e){if(id===generation.current){setError(controller.signal.aborted?'Transcription stopped or timed out; the cloud request may already have been processed.':e instanceof Error?e.message:'Transcription failed');onState('error');}}
   finally{clearTimeout(timeout);if(id===generation.current){request.current=null;unlock();setPhase('idle');onBusy(false);}}
  }
  async function start(){
   if(disabled||phase!=='idle'||document.hidden)return;
+  if(!window.confirm('Record up to 30 seconds and send the audio to Groq for transcription? Audio may be retained by the provider under its policies.'))return;
   if(!navigator.mediaDevices?.getUserMedia||!window.AudioContext){setError('Microphone requires a supported browser and secure context.');return;}
   const token=voiceLifecycle.acquire('capture',()=>{});if(!token)return;lease.current=token;
   const id=++generation.current;setError('');setSeconds(0);setQuiet(false);setPhase('permission');onBusy(true);
@@ -46,5 +47,5 @@ export function Microphone({disabled,language,onText,onState,onBusy}:{disabled:b
    setPhase('recording');onState('listening');
   }catch(e){if(id===generation.current)release();stream?.getTracks().forEach(t=>t.stop());if(context&&context.state!=='closed')void context.close().catch(()=>{});if(id===generation.current){setError(e instanceof Error?e.message:'Microphone unavailable');unlock();setPhase('idle');onBusy(false);onState('error');}}
  }
- return <div className="chat-actions"><button type="button" className="quiet-button" disabled={disabled||phase!=='idle'} onClick={()=>void start()}>Start microphone</button><button type="button" className="quiet-button" disabled={phase!=='recording'} onClick={()=>void finish()}>Stop and transcribe</button><button type="button" className="quiet-button" disabled={phase==='idle'} onClick={cancel}>Cancel voice</button><small role="status">{error|| (phase==='recording'?'Recording '+seconds+' / 30 s'+(quiet?' · Quiet input':''):phase==='permission'?'Waiting for microphone permission':phase==='transcribing'?'Transcribing locally…':'Microphone off · text is not sent automatically')}</small></div>;
+ return <div className="chat-actions"><button type="button" className="quiet-button" disabled={disabled||phase!=='idle'} onClick={()=>void start()}>Start microphone</button><button type="button" className="quiet-button" disabled={phase!=='recording'} onClick={()=>void finish()}>Stop and transcribe</button><button type="button" className="quiet-button" disabled={phase==='idle'} onClick={cancel}>Cancel voice</button><small role="status">{error|| (phase==='recording'?'Recording '+seconds+' / 30 s'+(quiet?' · Quiet input':''):phase==='permission'?'Waiting for microphone permission':phase==='transcribing'?'Transcribing with Groq…':'Microphone off · audio goes to Groq; text requires review')}</small></div>;
 }
