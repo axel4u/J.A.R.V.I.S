@@ -85,7 +85,7 @@ class TaskService:
         db.save_task_plan(
             plan_id=plan.plan_id,
             user_request=plan.user_request,
-            status="pending",
+            status="running",
         )
 
         approval_records: list[dict[str, Any]] = []
@@ -275,10 +275,19 @@ class TaskService:
                 )
 
         # 8. Only the server-verified task ID is approved here.
-        report = await self.coordinator.run(
-            plan,
-            approved_task_ids={approved_task_id},
-        )
+        if not db.claim_simulation_resume(
+            plan_id, stored_plan["status"], approval_id, approved_task_id
+        ):
+            raise ValueError("Plan changed or another resume is in progress")
+
+        try:
+            report = await self.coordinator.run(
+                plan,
+                approved_task_ids={approved_task_id},
+            )
+        except BaseException:
+            db.update_plan_status(plan_id, "failed")
+            raise
 
         # 9. Persist the updated state of every task.
         for item in plan.tasks:
