@@ -1,0 +1,8 @@
+{
+  "identifier": "main-restricted",
+  "description": "No privileged native commands or plugins",
+  "windows": [
+    "main"
+  ],
+  "permissions": []
+}
