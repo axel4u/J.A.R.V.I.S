@@ -10,10 +10,10 @@ export function encodeWav(samples:Float32Array,rate:number):ArrayBuffer{
  for(let i=0;i<n;i++){const a=Math.floor(i*rate/RATE),b=Math.min(samples.length,Math.max(a+1,Math.floor((i+1)*rate/RATE)));let sum=0;for(let j=a;j<b;j++)sum+=samples[j];const x=Math.max(-1,Math.min(1,sum/(b-a)));v.setInt16(44+i*2,x<0?x*32768:x*32767,true);}
  return buffer;
 }
-export async function transcribeAudio(wav:ArrayBuffer,language:string,signal:AbortSignal):Promise<string>{
+export async function transcribeAudio(wav:ArrayBuffer,language:string,signal:AbortSignal):Promise<{text:string;language:string}>{
  const response=await fetch('/api/v1/voice/transcribe?language='+encodeURIComponent(language),{method:'POST',headers:{'Content-Type':'audio/wav'},body:wav,signal});
  if(!response.ok)throw new Error('Local transcription failed (HTTP '+response.status+'). Check voice configuration.');
  const data=await response.json();
- if(typeof data.text!=='string'||data.text.length>8000||data.local_only!==true||data.audio_persisted!==false)throw new Error('Invalid transcription response');
- return data.text;
+ if(typeof data.language!=='string'||!/^[a-z]{2,3}$/.test(data.language)||typeof data.text!=='string'||data.text.length>8000||data.local_only!==true||data.audio_persisted!==false)throw new Error('Invalid transcription response');
+ return {text:data.text,language:data.language};
 }
