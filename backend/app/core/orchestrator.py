@@ -95,6 +95,21 @@ class Orchestrator:
                 "execution_status": "awaiting_approval",
             }
 
+        # Live retrieval never delegates tool execution or source URLs to the model.
+        from app.core.live_internet import classify_live, retrieve, render_sources
+        kind = classify_live(message)
+        if kind:
+            try:
+                evidence = await retrieve(message, kind, consent=not local_only, local_only=local_only)
+                reply = render_sources(evidence)
+            except (PermissionError, RuntimeError, ValueError):
+                reply = "Live information is unavailable. Check internet consent and search configuration. I will not guess current facts."
+            db.add_message(conversation_id, "assistant", reply, agent=agent, provider="live_search")
+            return {"conversation_id": conversation_id, "agent": agent,
+                    "detected_language": detected_language, "intent": intent, "script": script,
+                    "provider": "live_search", "reply": reply, "approval_required": False,
+                    "approval": None, "execution_status": "responded"}
+
         # 5. Select provider only after safety check
         provider = select_provider(
             requested_provider,
@@ -119,7 +134,8 @@ class Orchestrator:
             + " "
             "Never claim to have performed actions or accessed "
             "tools that are not connected. "
-            "Do not expose secrets. "
+             "Do not expose secrets. "
+            "Preserve proper names exactly; ask for clarification if a name is ambiguous. Never substitute a different team or person without confirmation. "
             "Ask before consequential external actions. "
             f"Detected user intent: {intent}. "
             f"Selected specialist agent: {agent}. "
