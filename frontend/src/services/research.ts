@@ -1,3 +1,4 @@
+import {backendUrl} from './backendUrl';
 import {developerRequest} from './developer';
 export type Evidence={label:string;content:string};
 export type Finding={claim:string;evidence_id:number;quote:string};
