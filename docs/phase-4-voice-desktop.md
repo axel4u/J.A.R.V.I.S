@@ -24,3 +24,15 @@ CI must pass TypeScript, backend and integration checks. Physical audio tests re
 - Windows packaging, privacy review, hardware tests and release documentation.
 
 No microphone access, wake-word service, native desktop executable or Windows automation is implemented in this increment.
+
+## Phase 4.2 — Local transcription
+
+From backend with the virtual environment active, install `pip install -e ".[voice,dev]"`. Obtain a trusted multilingual Faster-Whisper CTranslate2 model separately (not an English-only model). In PowerShell set:
+
+```powershell
+$env:JARVIS_VOICE_ENABLED = "1"
+$env:JARVIS_WHISPER_MODEL_DIR = "C:\\models\\whisper-small"
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+POST raw mono PCM16 16kHz WAV to /api/v1/voice/transcribe?language=auto with Content-Type: audio/wav. Languages: auto, english, hindi, bengali. Maximum 30 seconds and 964096 bytes; upload timeout 15 seconds. One inference per process. No automatic model downloads or cloud fallback. Audio is not written to disk by this code; OS memory paging is not controlled. Inference itself has no hard timeout and cancellation cannot interrupt native inference. Keep loopback only; no authentication yet. Disable by removing JARVIS_VOICE_ENABLED and restarting. Tests use mocked inference, not real models. Run pytest tests/test_voice.py. Browser capture remains pending.
