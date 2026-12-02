@@ -15,8 +15,8 @@ export function Microphone({disabled,language,onText,onState,onBusy}:{disabled:b
   setPhase('transcribing');onState('thinking');
   const timeout=window.setTimeout(()=>controller.abort(),120000);
   try{const samples=new Float32Array(c.count);let offset=0;for(const chunk of c.chunks){samples.set(chunk,offset);offset+=chunk.length;}c.chunks.length=0;
-   const text=await transcribeAudio(encodeWav(samples,c.context.sampleRate),language,controller.signal);
-   if(id!==generation.current)return;if(text.trim())onText(text);else setError('No speech detected.');onState('idle');
+   const {text,language:detected}=await transcribeAudio(encodeWav(samples,c.context.sampleRate),language,controller.signal);
+   if(id!==generation.current)return;if(text.trim()){onText(text);setError('Transcription language: '+detected+' · review before sending.');}else setError('No speech detected.');onState('idle');
   }catch(e){if(id===generation.current){setError(controller.signal.aborted?'Transcription stopped or timed out; local inference may continue.':e instanceof Error?e.message:'Transcription failed');onState('error');}}
   finally{clearTimeout(timeout);if(id===generation.current){request.current=null;setPhase('idle');onBusy(false);}}
  }
