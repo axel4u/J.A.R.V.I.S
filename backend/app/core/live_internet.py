@@ -15,7 +15,7 @@ _day = ""
 _count = 0
 
 def classify_live(message: str) -> str | None:
-    if re.search(r"live score|match score|current score|লাইভ স্কোর|लाइव स्कोर", message, re.I):
+    if re.search(r"live score|match score|current score|live football score|লাইভ ফুটবল|मैच का स्कोर|লাইভ স্কোর|लाइव स्कोर", message, re.I):
         return "sports"
     if re.search(r"weather|forecast|আবহাওয়া|আবহাওয়া|मौसम", message, re.I):
         return "weather"
