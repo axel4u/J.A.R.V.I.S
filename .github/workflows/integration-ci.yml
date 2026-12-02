@@ -1,0 +1,38 @@
+name: Integration CI
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main, 'development/phase-2-intelligence']
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      APP_ENV: development
+      LOCAL_ONLY: 'true'
+      DATABASE_PATH: ./data/integration.db
+      OPENAI_API_KEY: ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pip install -e './backend[dev]'
+      - run: cd backend && python -m pytest -q
+      - run: npm --prefix frontend install --no-audit --no-fund
+      - run: npm --prefix frontend run build
+      - name: Start services and test proxy
+        run: |
+          mkdir -p backend/data
+          (cd backend && python -m uvicorn app.main:app --host 127.0.0.1 --port 8000) > backend.log 2>&1 &
+          npm --prefix frontend run dev > frontend.log 2>&1 &
+          python frontend/tests/integration_smoke.py
+      - name: Service logs on failure
+        if: failure()
+        run: cat backend.log frontend.log || true
