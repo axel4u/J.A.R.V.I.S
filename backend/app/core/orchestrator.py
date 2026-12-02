@@ -107,6 +107,13 @@ class Orchestrator:
                 else:
                     evidence = await retrieve(message, kind, consent=not local_only, local_only=local_only)
                     reply = render_sources(evidence)
+                    import os
+                    if os.getenv("JARVIS_GROUNDED_SELECTION_ENABLED")=="1" and requested_provider in (None,"auto","groq"):
+                        from app.core.grounded_selection import grounded_answer
+                        try:
+                            reply = await grounded_answer(message, evidence, select_provider("groq", False))
+                        except RuntimeError:
+                            pass
             except (PermissionError, RuntimeError, ValueError, KeyError, TypeError, AttributeError):
                 reply = "Live information is unavailable. Check internet consent and search configuration. I will not guess current facts."
             db.add_message(conversation_id, "assistant", reply, agent=agent, provider="live_search")
