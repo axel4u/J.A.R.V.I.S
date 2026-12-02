@@ -512,14 +512,14 @@ The default execution handler is simulated. Approval and gateway infrastructure 
 
 **GitHub:** https://github.com/axel4u/J.A.R.V.I.S  
 **Default branch:** `main`  
-**Current milestone:** Phase 1 merged; Phase 2 — Agentic Intelligence next
+**Current milestone:** Phases 1–3 merged; Phase 4 — Voice and Windows desktop next
 
 **J.A.R.V.I.S. — More than a chatbot. A foundation for a personal AI operating system.**
 
 
-## Phase 2 — Intelligence engine (draft, verification pending)
+## Phase 2 — Intelligence engine (merged)
 
-Implemented on the Phase 2 development branch: model-assisted planning, automatic routing, bounded JSON tool calls, conversation history, read-only workspace inspection, local code review, public GitHub metadata and commit-specific source retrieval, supplied-evidence research and deterministic response aggregation.
+Implemented in main: model-assisted planning, automatic routing, bounded JSON tool calls, conversation history, read-only workspace inspection, local code review, public GitHub metadata and commit-specific source retrieval, supplied-evidence research and deterministic response aggregation.
 
 New API paths (prefix /api/v1):
 - POST /tasks/tools
@@ -531,8 +531,10 @@ New API paths (prefix /api/v1):
 
 Workspace access requires JARVIS_WORKSPACE_ROOT in the process environment. Use only a trusted directory. Local model workflows require a trusted Ollama endpoint. Public GitHub lookups require network access. Conversation IDs are not authentication. Research verifies quote matches, not factual entailment. No autonomous web search, repository writes or shell execution is included.
 
-Phase 2 remains unverified until CI succeeds; live model and network integration checks are separate. See [draft PR #2](https://github.com/axel4u/J.A.R.V.I.S/pull/2).
+Combined development CI passed according to the Actions dashboard; live model and network integration checks remain separate. See [merged PR #2](https://github.com/axel4u/J.A.R.V.I.S/pull/2).
 
-## Phase 3 frontend integration (unreleased)
+## Phase 3 — Web interface (merged)
 
-The React/TypeScript frontend is developed in [PR #3](https://github.com/axel4u/J.A.R.V.I.S/pull/3), targeting the Phase 2 branch. See its [installation and verification guide](https://github.com/axel4u/J.A.R.V.I.S/blob/development/phase-3-frontend/frontend/README.md). Phase 2 and Phase 3 are not released until mergeability, backend tests, frontend build and integration checks are confirmed. The previously verified 132-test Phase 1 result does not certify later changes. Live inference and browser workflows require additional validation. Keep development services on loopback; no production authentication is available.
+The React/TypeScript frontend provides eight local workspaces, a cinematic neural orb, chat, conversation archive, agents, task events, approvals, developer tools, research and settings. See [installation and verification guide](frontend/README.md).
+
+Release candidate 41a37be passed Integration CI #2 (backend tests, frontend build and HTTP/WebSocket smoke checks), as shown in the Actions dashboard. Merged via PR #2 at 7b6ff2a. Post-merge CI, live inference and browser-level workflows still require verification. Keep services on loopback; production authentication is not implemented.
