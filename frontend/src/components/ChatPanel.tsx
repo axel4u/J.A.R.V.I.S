@@ -1,3 +1,4 @@
+import {voiceLifecycle} from '../services/voiceLifecycle';
 import {Microphone} from './Microphone';
 import {VoiceControls} from './VoiceControls';
 import {useState,useRef,useEffect,type FormEvent} from 'react';
@@ -16,9 +17,13 @@ export function ChatPanel({onState,conversation,onMessages,onNew,onBusy,preferen
  const [error,setError]=useState('');
  const session=useRef(conversation.id);
  const active=useRef<AbortController|null>(null);
- useEffect(()=>()=>{active.current?.abort();active.current=null;},[]);
+ const lease=useRef<symbol|null>(null);
+ const [wakeNotice,setWakeNotice]=useState(()=>new URLSearchParams(window.location.search).get('wake')==='1');
+ useEffect(()=>{if(wakeNotice){const url=new URL(window.location.href);url.searchParams.delete('wake');window.history.replaceState(null,'',url);}},[wakeNotice]);
+ useEffect(()=>()=>{active.current?.abort();active.current=null;if(lease.current)voiceLifecycle.release(lease.current);},[]);
  async function submit(e:FormEvent<HTMLFormElement>){
  e.preventDefault();const text=draft.trim();if(!text||active.current||voiceBusy)return;
+ const token=voiceLifecycle.acquire('chat',()=>{});if(!token)return;lease.current=token;
  const controller=new AbortController();active.current=controller;
  const timeout=window.setTimeout(()=>controller.abort(),150000);
  setBusy(true);onBusy(true);setError('');setDraft('');const next:Message[]=[...messages,{role:'user' as const,text}].slice(-100);setMessages(next);onMessages(session.current,next);onState('thinking');
@@ -26,9 +31,9 @@ export function ChatPanel({onState,conversation,onMessages,onNew,onBusy,preferen
  if(active.current!==controller)return;
  if(result.conversation_id!==session.current)throw new Error('Unexpected conversation ID');const updated:Message[]=[...next,{role:'assistant' as const,text:result.reply,meta:result.agent+' · '+result.provider+(result.approval_required?' · Approval required; no action executed':'')}].slice(-100);setMessages(updated);onMessages(session.current,updated);onState(result.approval_required?'approval':'idle');
  }catch(err){if(active.current!==controller)return;setError(controller.signal.aborted?'Request stopped or timed out. The server may still be processing it.':err instanceof Error?err.message:'Request failed.');onState('error');}
- finally{window.clearTimeout(timeout);if(active.current===controller){active.current=null;setBusy(false);onBusy(false);}}
+ finally{window.clearTimeout(timeout);if(active.current===controller){active.current=null;voiceLifecycle.release(token);lease.current=null;setBusy(false);onBusy(false);}}
  }
- return <div className="chat-panel"><div className="chat-options"><label>Provider <select value={provider} disabled={localOnly||busy} onChange={e=>setProvider(e.target.value as Provider)}><option value="auto">Automatic</option><option value="ollama">Ollama</option><option value="openai">OpenAI</option></select></label><label>Language <select value={language} disabled={busy||voiceBusy} onChange={e=>setLanguage(e.target.value as Language)}>{['auto','english','hindi','bengali'].map(l=><option key={l}>{l}</option>)}</select></label><label><input type="checkbox" checked={localOnly} disabled={busy} onChange={e=>setLocalOnly(e.target.checked)}/> Local only</label></div>
+ return <div className="chat-panel">{wakeNotice&&<p role="status">Wake handoff requested. Select Start microphone to record; nothing is submitted automatically. <button type="button" onClick={()=>setWakeNotice(false)}>Dismiss</button></p>}<div className="chat-options"><label>Provider <select value={provider} disabled={localOnly||busy} onChange={e=>setProvider(e.target.value as Provider)}><option value="auto">Automatic</option><option value="ollama">Ollama</option><option value="openai">OpenAI</option></select></label><label>Language <select value={language} disabled={busy||voiceBusy} onChange={e=>setLanguage(e.target.value as Language)}>{['auto','english','hindi','bengali'].map(l=><option key={l}>{l}</option>)}</select></label><label><input type="checkbox" checked={localOnly} disabled={busy} onChange={e=>setLocalOnly(e.target.checked)}/> Local only</label></div>
  <div className="chat-transcript" role="log" aria-label="Conversation">{messages.map((m,i)=><article key={i} className={'chat-message '+m.role}><small>{m.role==='user'?'YOU':'JARVIS'} {m.meta&&' / '+m.meta}</small><div>{m.text}</div></article>)}{busy&&<p role="status">Processing request…</p>}</div>
  {error&&<p role="alert" className="chat-error">{error}</p>}
  <form className="command-input" onSubmit={submit}><label className="sr-only" htmlFor="chat-draft">Message</label><input id="chat-draft" value={draft} maxLength={8000} onChange={e=>setDraft(e.target.value)} placeholder="Ask JARVIS anything…"/><button type="submit" disabled={busy||voiceBusy||!draft.trim()} aria-label="Send message">↑</button></form>
