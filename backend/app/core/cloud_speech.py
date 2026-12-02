@@ -8,6 +8,16 @@ from app.config import get_settings
 from app.core.speech import LANGUAGES, RATE
 
 
+def transcription_fields(language: str) -> dict[str, str]:
+    fields = {"model": "whisper-large-v3" if language in ("auto", "bengali") else "whisper-large-v3-turbo",
+              "response_format": "verbose_json", "temperature": "0"}
+    if LANGUAGES[language]:
+        fields["language"] = LANGUAGES[language]
+    if language == "bengali":
+        fields["prompt"] = "বাংলা কথাবার্তা বাংলা লিপিতে লিখুন। নাম ও ইংরেজি শব্দ যথাযথ রাখুন।"
+    return fields
+
+
 async def transcribe_cloud(pcm: bytes, language: str):
     settings = get_settings()
     key = settings.groq_api_key.get_secret_value()
@@ -20,9 +30,7 @@ async def transcribe_cloud(pcm: bytes, language: str):
         audio.setsampwidth(2)
         audio.setframerate(RATE)
         audio.writeframes(pcm)
-    fields = {"model": "whisper-large-v3-turbo", "response_format": "verbose_json"}
-    if LANGUAGES[language]:
-        fields["language"] = LANGUAGES[language]
+    fields = transcription_fields(language)
     try:
         async with asyncio.timeout(35):
             async with httpx.AsyncClient(timeout=30, trust_env=False, follow_redirects=False) as client:
