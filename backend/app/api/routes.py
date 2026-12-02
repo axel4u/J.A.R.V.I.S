@@ -231,6 +231,13 @@ async def reason_tasks(body: ReasoningRequest):
     from app.core.events import event_hub
     from app.core.task_service import _determine_plan_status
 
+    from app.core.conversation_memory import conversation_id, load_context, record_turn
+    from app.core.synthesis import synthesize
+    try:
+        session = conversation_id(body.conversation_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid conversation ID") from exc
+    context = load_context(session)
     db.save_task_plan(plan.plan_id, plan.user_request, status="running")
     for task in plan.tasks:
         db.save_task({"plan_id": plan.plan_id, "task_id": task.task_id,
@@ -247,7 +254,7 @@ async def reason_tasks(body: ReasoningRequest):
 
     coordinator = ExecutionCoordinator(
         handlers=build_agent_handlers(body.provider, body.local_only,
-                                      body.response_language, body.message),
+                                      body.response_language, body.message, context=context),
         on_task_state=on_state,
     )
     try:
@@ -259,7 +266,11 @@ async def reason_tasks(body: ReasoningRequest):
     db.update_plan_status(plan.plan_id, status)
     await event_hub.publish({"type": "plan.state", "plan_id": plan.plan_id,
                              "status": status})
+    reply = synthesize(plan)
+    record_turn(session, body.message, reply, provider="reasoning_only")
     return {
+        "conversation_id": session,
+        "reply": reply,
         "mode": "reasoning_only",
         "planner": body.planner,
         "plan_id": plan.plan_id,
