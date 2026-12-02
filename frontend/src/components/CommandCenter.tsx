@@ -1,6 +1,7 @@
 import {useState} from 'react';
 import {NeuralOrb, type OrbState} from './NeuralOrb';
 import {ChatPanel} from './ChatPanel';
+import {AgentDeck} from './AgentDeck';
 const modules=['Command center','Conversations','Agents','Tasks','Approvals','Developer','Research','Settings'] as const;
 type Module=typeof modules[number];
 const states:OrbState[]=['idle','listening','thinking','speaking','approval','error'];
@@ -12,7 +13,7 @@ export function CommandCenter({onReplay}:{onReplay:()=>void}){
  <div className="command-layout">
  <nav className="command-nav" aria-label="Workspaces"><div className="section-label">WORKSPACES</div>{modules.map((m,i)=><button key={m} aria-current={active===m?'page':undefined} onClick={()=>setActive(m)}><span className="nav-index">{String(i+1).padStart(2,'0')}</span>{m}</button>)}<div className="nav-bottom">INTERFACE / 0.1<br/>LOCAL DEVELOPMENT</div></nav>
  <section className="command-main" aria-label={active}>
- {active==='Command center'?<><div className="section-label">01 / NEURAL INTERFACE</div><div className="command-orb"><NeuralOrb state={state}/></div><h1>At your command.</h1><p>What would you like to work on?</p><ChatPanel onState={setState}/><details className="state-preview"><summary>Preview neural states</summary><div className="controls">{states.map(s=><button key={s} aria-pressed={s===state} onClick={()=>setState(s)}>{s}</button>)}</div></details></>:<><div className="section-label">WORKSPACE / {active.toUpperCase()}</div><h1>{active}</h1><p>{active==='Conversations'?'Conversation archive will be added in a later sprint.':'This workspace is reserved for a later implementation sprint.'}</p><button className="quiet-button" onClick={()=>setActive('Command center')}>Return to command center</button></>}
+ {active==='Command center'?<><div className="section-label">01 / NEURAL INTERFACE</div><div className="command-orb"><NeuralOrb state={state}/></div><h1>At your command.</h1><p>What would you like to work on?</p><ChatPanel onState={setState}/><details className="state-preview"><summary>Preview neural states</summary><div className="controls">{states.map(s=><button key={s} aria-pressed={s===state} onClick={()=>setState(s)}>{s}</button>)}</div></details></>:active==='Agents'?<AgentDeck/>:<><div className="section-label">WORKSPACE / {active.toUpperCase()}</div><h1>{active}</h1><p>{active==='Conversations'?'Conversation archive will be added in a later sprint.':'This workspace is reserved for a later implementation sprint.'}</p><button className="quiet-button" onClick={()=>setActive('Command center')}>Return to command center</button></>}
  </section>
  <aside className="command-inspector" aria-label="Session information"><div className="section-label">SYSTEM STATUS</div><dl><div><dt>Interface</dt><dd>Local preview</dd></div><div><dt>Backend</dt><dd>Not independently checked</dd></div><div><dt>Microphone</dt><dd>Inactive</dd></div><div><dt>Agent activity</dt><dd>Not available</dd></div></dl><div className="section-label">SESSION ACTIVITY</div><div className="session-activity"><p>Live activity integration pending.</p></div></aside>
  </div><footer className="command-footer"><span>J.A.R.V.I.S. / COMMAND CENTER</span><span>LOCAL DEVELOPMENT · CHAT API</span></footer></main>;
