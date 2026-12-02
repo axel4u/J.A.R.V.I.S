@@ -355,6 +355,8 @@ async def workspace_read(path: str):
 
 
 class CodeReviewRequest(BaseModel):
+    cloud_consent: bool = False
+    source_sha256: str = Field(default='', max_length=64)
     path: str = Field(min_length=1, max_length=1024)
     question: str = Field(default="Review this file for bugs and improvements", min_length=1, max_length=2000)
 
@@ -363,11 +365,11 @@ class CodeReviewRequest(BaseModel):
 async def workspace_review(body: CodeReviewRequest):
     from app.core.code_review import review_file
     try:
-        return await review_file(body.path, body.question)
+        return await review_file(body.path, body.question, body.cloud_consent, body.source_sha256) if body.cloud_consent else await review_file(body.path, body.question)
     except (ValueError, OSError) as exc:
         raise HTTPException(status_code=422, detail="Workspace review input unavailable") from exc
     except (RuntimeError, TimeoutError) as exc:
-        raise HTTPException(status_code=503, detail="Local review model unavailable") from exc
+        raise HTTPException(status_code=503, detail="Review model unavailable") from exc
 
 
 @router.get("/integrations/github/{owner}/{repo}")
@@ -396,6 +398,7 @@ from app.core.evidence_review import Evidence
 
 
 class EvidenceRequest(BaseModel):
+    cloud_consent: bool = False
     question: str = Field(min_length=1, max_length=2000)
     evidence: list[Evidence] = Field(min_length=1, max_length=5)
 
@@ -404,6 +407,6 @@ class EvidenceRequest(BaseModel):
 async def research_evidence(body: EvidenceRequest):
     from app.core.evidence_review import review_evidence
     try:
-        return await review_evidence(body.question, body.evidence, "ollama", True)
+        return await review_evidence(body.question, body.evidence, "groq" if body.cloud_consent else "ollama", not body.cloud_consent)
     except (ValueError, RuntimeError, TimeoutError) as exc:
         raise HTTPException(status_code=422, detail="Evidence review could not complete") from exc
