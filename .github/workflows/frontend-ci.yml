@@ -4,7 +4,7 @@ on:
     branches: [main, 'development/**']
     paths: ['frontend/**', '.github/workflows/frontend-ci.yml']
   pull_request:
-    branches: [main]
+    branches: [main, 'development/phase-2-intelligence']
     paths: ['frontend/**', '.github/workflows/frontend-ci.yml']
 permissions:
   contents: read
