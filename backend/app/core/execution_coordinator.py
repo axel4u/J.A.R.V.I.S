@@ -50,12 +50,20 @@ class ExecutionCoordinator:
         self,
         handlers: dict[str, AgentHandler] | None = None,
         max_concurrency: int = 3,
+        on_task_state: Callable[[Task], Any] | None = None,
     ) -> None:
         if max_concurrency < 1:
             raise ValueError("max_concurrency must be at least 1")
 
         self.handlers = handlers or {}
         self.max_concurrency = max_concurrency
+        self.on_task_state = on_task_state
+
+    async def _notify(self, task: Task) -> None:
+        if self.on_task_state is not None:
+            result = self.on_task_state(task)
+            if inspect.isawaitable(result):
+                await result
 
     async def _execute_one(
         self,
@@ -64,6 +72,7 @@ class ExecutionCoordinator:
     ) -> None:
         async with semaphore:
             task.status = TaskStatus.RUNNING
+            await self._notify(task)
 
             handler = self.handlers.get(task.agent, _simulated_agent)
 
@@ -83,6 +92,8 @@ class ExecutionCoordinator:
             except Exception as exc:
                 task.error = str(exc)
                 task.status = TaskStatus.FAILED
+
+            await self._notify(task)
 
     async def run(
         self,
@@ -126,6 +137,7 @@ class ExecutionCoordinator:
                 ):
                     task.status = TaskStatus.CANCELLED
                     task.error = "A required dependency failed or was cancelled."
+                    await self._notify(task)
 
             # Find tasks whose dependencies are all complete.
             runnable: list[Task] = []
@@ -153,7 +165,9 @@ class ExecutionCoordinator:
                     task.requires_approval
                     and task.task_id not in approved
                 ):
-                    task.status = TaskStatus.WAITING_APPROVAL
+                    if task.status != TaskStatus.WAITING_APPROVAL:
+                        task.status = TaskStatus.WAITING_APPROVAL
+                        await self._notify(task)
                     continue
 
                 task.dependency_results = {
