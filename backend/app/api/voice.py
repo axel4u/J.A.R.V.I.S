@@ -1,0 +1,45 @@
+import asyncio
+import os
+from fastapi import APIRouter, HTTPException, Request
+from app.core import speech
+
+router = APIRouter(prefix="/api/v1/voice")
+_lock = asyncio.Lock()
+
+@router.post("/transcribe")
+async def transcribe(request: Request, language: str = "auto"):
+    if os.environ.get("JARVIS_VOICE_ENABLED") != "1":
+        raise HTTPException(403, "Local transcription is disabled")
+    if request.headers.get("origin") not in (None, "http://localhost:3000", "http://127.0.0.1:3000"):
+        raise HTTPException(403, "Origin not allowed")
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "audio/wav":
+        raise HTTPException(415, "Expected audio/wav")
+    if language not in speech.LANGUAGES:
+        raise HTTPException(422, "Unsupported language")
+    if _lock.locked():
+        raise HTTPException(429, "Transcription already running")
+    async with _lock:
+        data = bytearray()
+        try:
+            async with asyncio.timeout(15):
+                async for chunk in request.stream():
+                    if len(data) + len(chunk) > speech.MAX_BYTES:
+                        raise HTTPException(413, "Audio exceeds size limit")
+                    data.extend(chunk)
+        except TimeoutError:
+            raise HTTPException(408, "Audio upload timed out")
+        try:
+            pcm = speech.decode_audio(data)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        finally:
+            data.clear()
+        worker = asyncio.create_task(asyncio.to_thread(speech.transcribe, pcm, language))
+        try:
+            return await asyncio.shield(worker)
+        except asyncio.CancelledError:
+            # Retain the concurrency lock until native inference finishes.
+            await asyncio.gather(worker, return_exceptions=True)
+            raise
+        except Exception:
+            raise HTTPException(503, "Local transcription unavailable") from None
