@@ -341,3 +341,19 @@ async def workspace_read(path: str):
         return {"path": path, "content": read_workspace_file(path)}
     except (ValueError, OSError) as exc:
         raise HTTPException(status_code=422, detail="Workspace file unavailable") from exc
+
+
+class CodeReviewRequest(BaseModel):
+    path: str = Field(min_length=1, max_length=1024)
+    question: str = Field(default="Review this file for bugs and improvements", min_length=1, max_length=2000)
+
+
+@router.post("/workspace/review")
+async def workspace_review(body: CodeReviewRequest):
+    from app.core.code_review import review_file
+    try:
+        return await review_file(body.path, body.question)
+    except (ValueError, OSError) as exc:
+        raise HTTPException(status_code=422, detail="Workspace review input unavailable") from exc
+    except (RuntimeError, TimeoutError) as exc:
+        raise HTTPException(status_code=503, detail="Local review model unavailable") from exc
