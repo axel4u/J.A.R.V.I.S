@@ -1,14 +1,16 @@
+import {voiceLifecycle} from '../services/voiceLifecycle';
 import {useEffect,useState,useRef} from 'react';
 import type {OrbState} from './NeuralOrb';
 import {speechParts,localVoice,type VoiceLanguage} from '../services/voiceLanguage';
 export function VoiceControls({text,busy,onState}:{text:string;busy:boolean;onState:(state:OrbState)=>void}){
  const [speaking,setSpeaking]=useState(false),[error,setError]=useState('');
  const [language,setLanguage]=useState<VoiceLanguage>('auto');
- const active=useRef<object|null>(null);
+ const active=useRef<symbol|null>(null);
+ function clear(){if(active.current)voiceLifecycle.release(active.current);active.current=null;}
  const supported=typeof window!=='undefined'&&'speechSynthesis' in window;
- function stop(){active.current=null;if(supported)window.speechSynthesis.cancel();setSpeaking(false);onState('idle');}
- useEffect(()=>()=>{if(active.current){active.current=null;window.speechSynthesis.cancel();}},[]);
- useEffect(()=>{if(busy&&active.current){active.current=null;window.speechSynthesis.cancel();setSpeaking(false);}},[busy]);
+ function stop(){clear();if(supported)window.speechSynthesis.cancel();setSpeaking(false);onState('idle');}
+ useEffect(()=>()=>{if(active.current){clear();window.speechSynthesis.cancel();}},[]);
+ useEffect(()=>{if(busy&&active.current){clear();window.speechSynthesis.cancel();setSpeaking(false);}},[busy]);
  function play(){
   if(!supported||busy||!text||active.current)return;
   const parts=speechParts(text,language),voices=window.speechSynthesis.getVoices();
@@ -16,8 +18,8 @@ export function VoiceControls({text,busy,onState}:{text:string;busy:boolean;onSt
   const missing=[...new Set(queue.filter(x=>!x.voice).map(x=>x.part.language))];
   if(missing.length){setError('Missing local speech voices: '+missing.join(', ')+'. Install matching voices or select a pronunciation language. No remote fallback.');return;}
   if(!queue.length)return;
-  const token={};active.current=token;setError('');setSpeaking(true);onState('speaking');
-  function finish(failed:boolean){if(active.current!==token)return;active.current=null;setSpeaking(false);onState(failed?'error':'idle');if(failed)setError('Speech playback failed.');}
+  const token=voiceLifecycle.acquire('speech',stop);if(!token)return;active.current=token;setError('');setSpeaking(true);onState('speaking');
+  function finish(failed:boolean){if(active.current!==token)return;clear();setSpeaking(false);onState(failed?'error':'idle');if(failed)setError('Speech playback failed.');}
   function next(index:number){
    if(active.current!==token)return;
    if(index===queue.length){finish(false);return;}
