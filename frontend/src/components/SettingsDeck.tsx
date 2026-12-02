@@ -1,3 +1,4 @@
+import {backendUrl} from '../services/backendUrl';
 import {useState,useEffect,useRef} from 'react';
 import {defaults,type Preferences} from '../services/preferences';
 import {NeuralOrb} from './NeuralOrb';
@@ -6,7 +7,7 @@ export function SettingsDeck({preferences:p,onChange,connection}:{preferences:Pr
  const active=useRef<AbortController|null>(null);
  useEffect(()=>()=>{active.current?.abort();active.current=null;},[]);
  async function check(){if(active.current)return;const c=new AbortController();active.current=c;setBusy(true);setDiagnostics([]);const timer=window.setTimeout(()=>c.abort(),10000);
- const get=async(path:string)=>{const r=await fetch(path,{signal:c.signal,cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);return r.json();};
+ const get=async(path:string)=>{const r=await fetch(backendUrl(path),{signal:c.signal,cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);return r.json();};
  const results=await Promise.allSettled([get('/health'),get('/api/v1/providers')]);window.clearTimeout(timer);if(active.current!==c)return;active.current=null;setBusy(false);
  const h=results[0],v=results[1];const rows=[{name:'Backend health',value:h.status==='fulfilled'&&h.value?.status==='ok'?'OK · '+String(h.value.version??'version unknown'):'Not confirmed'}];
  if(v.status==='fulfilled'&&typeof v.value?.openai?.configured==='boolean'&&typeof v.value?.ollama?.model==='string'){rows.push({name:'OpenAI',value:(v.value.openai.configured?'Configured':'Not configured')+' · '+String(v.value.openai.model)},{name:'Ollama',value:v.value.ollama.model+' · availability not checked'},{name:'Backend local-only default',value:v.value.local_only_default===true?'Enabled':'Disabled'},{name:'Backend default provider',value:String(v.value.default_provider)});}else rows.push({name:'Provider configuration',value:'Not confirmed'});setDiagnostics(rows);}
