@@ -14,7 +14,7 @@ router = APIRouter(prefix="/api/v1")
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
-    conversation_id: str | None = None
+    conversation_id: str | None = Field(default=None, min_length=1, max_length=128)
     mode: str = Field(default="chat", pattern="^(chat|reason|simulate|auto)$")
     planner: str = Field(default="deterministic", pattern="^(deterministic|model)$")
     provider: str | None = Field(
@@ -295,6 +295,31 @@ async def bounded_tools(body: ChatRequest):
     if _requires_approval(body.message, False):
         raise HTTPException(status_code=422, detail="Consequential requests are not supported in this loop")
     try:
-        return await run_agent_loop(body.message, body.provider, body.local_only)
+        from app.core.conversation_memory import conversation_id, load_context, record_turn
+        session = conversation_id(body.conversation_id)
+        result = await run_agent_loop(body.message, body.provider, body.local_only,
+                                      context=load_context(session))
+        record_turn(session, body.message, result["reply"], provider="bounded_tools")
+        return {**result, "conversation_id": session}
     except (ValueError, RuntimeError, TimeoutError) as exc:
         raise HTTPException(status_code=422, detail="Bounded tool workflow could not complete") from exc
+
+
+@router.get("/conversations/{session_id}/history")
+async def conversation_history(session_id: str):
+    from app.core.conversation_memory import conversation_id, load_context
+    try:
+        return {"conversation_id": session_id, "messages": load_context(conversation_id(session_id))}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.delete("/conversations/{session_id}/history")
+async def delete_conversation_history(session_id: str):
+    from app.core.conversation_memory import conversation_id, clear_history
+    try:
+        count = clear_history(conversation_id(session_id))
+        return {"conversation_id": session_id, "deleted_messages": count,
+                "scope": "message history only; task and audit records retained"}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
