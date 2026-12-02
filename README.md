@@ -7,7 +7,7 @@ A multilingual, hybrid personal AI operating system in active development. JARVI
 > **Project principle:** Build a dependable assistant that can understand, plan, coordinate and help execute work — not just generate chat responses. Autonomy must remain transparent and appropriately controlled by the user.
 
 <p align="center">
-  <strong>Current stage: Phase 1 — Backend Foundation</strong><br/>
+  <strong>Current stage: Phase 1 merged · Phase 2 next</strong><br/>
   Windows · Web · Android (planned) · Cloud (planned)<br/>
   English · Hindi · Bengali, including transliterated and mixed-language input
 </p>
@@ -78,7 +78,7 @@ The agent registry currently defines six specialist profiles:
 | Academic | Study and learning assistance |
 | Monitoring | Monitoring and follow-up workflows |
 
-These are registered profiles and routing targets. They should not yet be understood as six fully independent autonomous agents with complete tool access.
+These profiles also have model-backed reasoning handlers with dependency outputs and response-language instructions. They should not yet be understood as six fully independent autonomous agents with complete tool access.
 
 ### Language and workflow intelligence
 - Language and script detection for English, Bengali and Hindi.
@@ -105,6 +105,18 @@ Language detection is heuristic and will need further work for robust real-world
 
 **Important:** The coordinator's default handler is simulated. It demonstrates orchestration and state management; it does not mean arbitrary real-world actions are already being performed.
 
+### Unified API and execution modes
+
+- `POST /api/v1/chat`: explicit `chat`, `reason` and `simulate` modes.
+- `POST /api/v1/tasks/reason`: model-backed reasoning without external actions.
+- `POST /api/v1/tasks/simulate`: simulation with approval gates.
+- `GET /api/v1/tasks/{plan_id}`: retrieve persisted task plans.
+- `GET /api/v1/tools` and `POST /api/v1/tools/{tool_name}/invoke`: discover and invoke registered tools.
+- Built-in tools: `utc_time` and `text_statistics`.
+- WebSocket task and plan status events; atomic simulation resume claims; offline interrupted-plan recovery.
+
+See [backend API guide](docs/backend-api.md) for details. Reasoning-mode history and approval resume remain outstanding.
+
 ### Approvals and permissions
 - Persistent approval records.
 - Approve/reject decisions.
@@ -130,7 +142,7 @@ The gateway is infrastructure for future integrations. The repository does not y
 - Database initialization and migration logic.
 - Pytest test suite covering core behavior, language handling, workflow intelligence, task planning, decomposition, execution coordination, persistence, permissions, registry and gateway behavior.
 
-The last confirmed full-suite baseline before the most recent API route integration was **117 passing tests**. Re-run the test suite after later changes before treating that number as the current status.
+**Verified baseline: 132 passing tests (1.45s)** in [Backend CI run #47](https://github.com/axel4u/J.A.R.V.I.S/actions/runs/46917859111), on commit `ee0de60`, merged into main via [PR #1](https://github.com/axel4u/J.A.R.V.I.S/pull/1). This is pre-merge automated verification, not live provider or production validation.
 
 ## 3. Architecture
 
@@ -241,6 +253,8 @@ J.A.R.V.I.S/
 ├── README.md
 ├── .gitignore
 ├── START-HERE-WINDOWS.ps1
+├── .github/workflows/backend-ci.yml
+├── docs/backend-api.md
 └── backend/
     ├── .env.example
     ├── .gitignore
@@ -248,11 +262,14 @@ J.A.R.V.I.S/
     ├── app/
     │   ├── main.py
     │   ├── config.py
+    │   ├── recover.py
     │   ├── agents/
+    │   │   ├── executor.py
     │   │   └── registry.py
     │   ├── api/
     │   │   └── routes.py
     │   ├── core/
+    │   │   ├── builtin_tools.py
     │   │   ├── approvals.py
     │   │   ├── database.py
     │   │   ├── decomposer.py
@@ -272,6 +289,11 @@ J.A.R.V.I.S/
     │       ├── openai_provider.py
     │       └── router.py
     └── tests/
+        ├── test_agent_executor.py
+        ├── test_reasoning_api.py
+        ├── test_stabilization.py
+        ├── test_task_api.py
+        ├── test_tool_api.py
         ├── test_core.py
         ├── test_decomposer.py
         ├── test_execution_coordinator.py
@@ -348,7 +370,7 @@ Keep Ollama running while using the local provider.
 From the `backend` directory:
 
 ```powershell
-uvicorn app.main:app --reload
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
 Useful local endpoints:
@@ -401,11 +423,14 @@ The roadmap distinguishes completed foundation work from the capabilities we sti
 - [x] Tool registry and execution gateway.
 - [x] Tool execution audit infrastructure.
 - [x] Automated tests for core modules.
-- [ ] Verify complete end-to-end API and tool workflows.
-- [ ] Re-run and record the full test suite after API integration.
-- [ ] Add authenticated user identity and authorization before public deployment.
+- [x] Unified API, deterministic built-in tools and model-backed reasoning handlers.
+- [x] Persistent reasoning results and lifecycle events.
+- [x] Development-only security boundary, atomic simulation resume and manual recovery.
+- [x] Re-run and record full automated suite: 132 passing tests before merge.
+- [x] Merge local-development foundation into main.
+- [ ] Live provider smoke tests and production authentication (remaining release gates).
 
-### Phase 2 — Real agent and tool execution
+### Phase 2 — Agentic intelligence (next)
 - [ ] Connect task decomposition to model-assisted planning.
 - [ ] Connect agent profiles to real agent execution loops.
 - [ ] Implement a small, safe set of real tool handlers.
@@ -487,6 +512,6 @@ The default execution handler is simulated. Approval and gateway infrastructure 
 
 **GitHub:** https://github.com/axel4u/J.A.R.V.I.S  
 **Default branch:** `main`  
-**Current milestone:** Phase 1 — Backend Foundation
+**Current milestone:** Phase 1 merged; Phase 2 — Agentic Intelligence next
 
 **J.A.R.V.I.S. — More than a chatbot. A foundation for a personal AI operating system.**
