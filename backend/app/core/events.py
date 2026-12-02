@@ -1,3 +1,4 @@
+import asyncio
 from fastapi import WebSocket
 
 class EventHub:
@@ -13,9 +14,9 @@ class EventHub:
 
     async def publish(self, event: dict):
         stale = []
-        for client in self.clients:
+        for client in tuple(self.clients):
             try:
-                await client.send_json(event)
+                await asyncio.wait_for(client.send_json(event), timeout=1)
             except Exception:
                 stale.append(client)
         for client in stale:
