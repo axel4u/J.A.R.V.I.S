@@ -1,3 +1,4 @@
+from app.providers.cloud import reserve_request
 import asyncio
 import io
 import re
@@ -12,6 +13,7 @@ async def transcribe_cloud(pcm: bytes, language: str):
     key = settings.groq_api_key.get_secret_value()
     if not key:
         raise RuntimeError("Groq is not configured")
+    reserve_request()
     buffer = io.BytesIO()
     with wave.open(buffer, "wb") as audio:
         audio.setnchannels(1)
