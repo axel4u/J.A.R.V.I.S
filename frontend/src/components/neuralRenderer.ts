@@ -4,7 +4,7 @@ const profiles:Record<EnergyState,{amp:number;speed:number;color:string}>={idle:
 export function renderEnergy(ctx:CanvasRenderingContext2D,w:number,h:number,time:number,state:EnergyState){
  const p=profiles[state],t=time*.001*p.speed;
  const live=state==='listening'&&audioMeter.active&&time!==0,level=live?audioMeter.level:0;
- const amp=live?.08+.85*level:p.amp;
+ const amp=live ? .08+.85*level : p.amp;
  ctx.clearRect(0,0,w,h);
  const cx=w/2,cy=h*.46,r=Math.min(w,h)*.43;
  if(r<=0)return;
