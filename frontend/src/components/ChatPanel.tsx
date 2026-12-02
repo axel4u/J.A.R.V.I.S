@@ -1,3 +1,4 @@
+import {VoiceControls} from './VoiceControls';
 import {useState,useRef,useEffect,type FormEvent} from 'react';
 import {sendChat,type Provider,type Language} from '../services/chat';
 import type {OrbState} from './NeuralOrb';
@@ -29,5 +30,5 @@ export function ChatPanel({onState,conversation,onMessages,onNew,onBusy,preferen
  <div className="chat-transcript" role="log" aria-label="Conversation">{messages.map((m,i)=><article key={i} className={'chat-message '+m.role}><small>{m.role==='user'?'YOU':'JARVIS'} {m.meta&&' / '+m.meta}</small><div>{m.text}</div></article>)}{busy&&<p role="status">Processing request…</p>}</div>
  {error&&<p role="alert" className="chat-error">{error}</p>}
  <form className="command-input" onSubmit={submit}><label className="sr-only" htmlFor="chat-draft">Message</label><input id="chat-draft" value={draft} maxLength={8000} onChange={e=>setDraft(e.target.value)} placeholder="Ask JARVIS anything…"/><button type="submit" disabled={busy||!draft.trim()} aria-label="Send message">↑</button></form>
- <div className="chat-actions"><button className="quiet-button" disabled={!busy} onClick={()=>active.current?.abort()}>Stop waiting</button><button className="quiet-button" disabled={busy} onClick={()=>{onNew();onState('idle');}}>New conversation</button></div><small className="local-note">Local-only uses the configured Ollama endpoint. New conversation does not delete server history.</small></div>;
+ <VoiceControls text={messages.filter(m=>m.role==='assistant').at(-1)?.text||''} busy={busy} onState={onState}/><div className="chat-actions"><button className="quiet-button" disabled={!busy} onClick={()=>active.current?.abort()}>Stop waiting</button><button className="quiet-button" disabled={busy} onClick={()=>{onNew();onState('idle');}}>New conversation</button></div><small className="local-note">Local-only uses the configured Ollama endpoint. New conversation does not delete server history.</small></div>;
 }
