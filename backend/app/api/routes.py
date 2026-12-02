@@ -368,3 +368,31 @@ async def github_repository(owner: str, repo: str):
         raise HTTPException(status_code=422, detail="Invalid repository identifier") from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail="GitHub repository unavailable") from exc
+
+
+@router.get("/integrations/github/{owner}/{repo}/source")
+async def github_source(owner: str, repo: str, path: str, commit: str):
+    from app.integrations.github_source import fetch_source
+    try:
+        return await fetch_source(owner, repo, path, commit)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid source request") from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail="GitHub source unavailable") from exc
+
+
+from app.core.evidence_review import Evidence
+
+
+class EvidenceRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    evidence: list[Evidence] = Field(min_length=1, max_length=5)
+
+
+@router.post("/research/evidence")
+async def research_evidence(body: EvidenceRequest):
+    from app.core.evidence_review import review_evidence
+    try:
+        return await review_evidence(body.question, body.evidence, "ollama", True)
+    except (ValueError, RuntimeError, TimeoutError) as exc:
+        raise HTTPException(status_code=422, detail="Evidence review could not complete") from exc
