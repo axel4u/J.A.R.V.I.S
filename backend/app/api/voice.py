@@ -10,7 +10,7 @@ _lock = asyncio.Lock()
 async def transcribe(request: Request, language: str = "auto"):
     if os.environ.get("JARVIS_VOICE_ENABLED") != "1":
         raise HTTPException(403, "Local transcription is disabled")
-    if request.headers.get("origin") not in (None, "http://localhost:3000", "http://127.0.0.1:3000"):
+    if request.headers.get("origin") not in (None, "http://localhost:3000", "http://127.0.0.1:3000", "http://tauri.localhost"):
         raise HTTPException(403, "Origin not allowed")
     if request.headers.get("content-type", "").split(";")[0].strip().lower() != "audio/wav":
         raise HTTPException(415, "Expected audio/wav")
