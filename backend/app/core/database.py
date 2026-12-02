@@ -323,6 +323,22 @@ class Database:
                 ),
             )
 
+    def claim_simulation_resume(self, plan_id, expected_status, approval_id, task_id):
+        """Atomically claim a plan before resuming a verified simulation approval."""
+        with self.connect() as connection:
+            cursor = connection.execute(
+                """UPDATE task_plans SET status='running', updated_at=CURRENT_TIMESTAMP
+                   WHERE plan_id=? AND status=? AND status!='running'
+                   AND EXISTS (SELECT 1 FROM approvals WHERE id=?
+                       AND plan_id=? AND task_id=? AND action='review_task'
+                       AND status='approved')
+                   AND EXISTS (SELECT 1 FROM tasks WHERE plan_id=?
+                       AND task_id=? AND status='waiting_approval')""",
+                (plan_id, expected_status, approval_id, plan_id, task_id,
+                 plan_id, task_id),
+            )
+            return cursor.rowcount == 1
+
     def update_plan_status(self, plan_id, status):
         with self.connect() as db:
             db.execute(
