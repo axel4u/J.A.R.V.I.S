@@ -24,4 +24,5 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: npm install --no-audit --no-fund
       - run: node --experimental-strip-types --test tests/voiceLifecycle.test.mjs
+      - run: cargo test --manifest-path src-tauri/Cargo.toml
       - run: npm run desktop:build
