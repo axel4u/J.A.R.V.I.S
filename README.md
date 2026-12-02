@@ -532,3 +532,7 @@ New API paths (prefix /api/v1):
 Workspace access requires JARVIS_WORKSPACE_ROOT in the process environment. Use only a trusted directory. Local model workflows require a trusted Ollama endpoint. Public GitHub lookups require network access. Conversation IDs are not authentication. Research verifies quote matches, not factual entailment. No autonomous web search, repository writes or shell execution is included.
 
 Phase 2 remains unverified until CI succeeds; live model and network integration checks are separate. See [draft PR #2](https://github.com/axel4u/J.A.R.V.I.S/pull/2).
+
+## Phase 3 frontend integration (unreleased)
+
+The React/TypeScript frontend is developed in [PR #3](https://github.com/axel4u/J.A.R.V.I.S/pull/3), targeting the Phase 2 branch. See its [installation and verification guide](https://github.com/axel4u/J.A.R.V.I.S/blob/development/phase-3-frontend/frontend/README.md). Phase 2 and Phase 3 are not released until mergeability, backend tests, frontend build and integration checks are confirmed. The previously verified 132-test Phase 1 result does not certify later changes. Live inference and browser workflows require additional validation. Keep development services on loopback; no production authentication is available.
