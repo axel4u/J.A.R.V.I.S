@@ -410,3 +410,34 @@ async def research_evidence(body: EvidenceRequest):
         return await review_evidence(body.question, body.evidence, "groq" if body.cloud_consent else "ollama", not body.cloud_consent)
     except (ValueError, RuntimeError, TimeoutError) as exc:
         raise HTTPException(status_code=422, detail="Evidence review could not complete") from exc
+
+
+@router.post("/chat/stream")
+async def stream_chat(body: ChatRequest):
+    import asyncio
+    import json
+    from fastapi.responses import StreamingResponse
+    if body.mode != "chat" or body.provider != "groq" or body.local_only or get_settings().local_only:
+        raise HTTPException(422, "Streaming requires explicit Groq cloud chat")
+    async def events():
+        queue = asyncio.Queue(maxsize=16)
+        async def delta(text):
+            await queue.put({"type": "delta", "text": text})
+        async def run():
+            try:
+                result = await orchestrator.handle(message=body.message, conversation_id=body.conversation_id,
+                    requested_provider="groq", local_only=False, response_language=body.response_language, on_delta=delta)
+                await queue.put({"type": "done", "result": result})
+            except Exception:
+                await queue.put({"type": "error", "message": "Cloud response interrupted"})
+        task = asyncio.create_task(run())
+        try:
+            while True:
+                event = await queue.get()
+                yield json.dumps(event, ensure_ascii=False) + "\n"
+                if event["type"] != "delta":
+                    break
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+    return StreamingResponse(events(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
