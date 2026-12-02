@@ -15,6 +15,7 @@ router = APIRouter(prefix="/api/v1")
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
     conversation_id: str | None = None
+    mode: str = Field(default="chat", pattern="^(chat|reason|simulate)$")
     provider: str | None = Field(
         default=None,
         pattern="^(auto|openai|ollama)$",
@@ -55,6 +56,10 @@ async def providers():
 
 @router.post("/chat")
 async def chat(body: ChatRequest):
+    if body.mode == "reason":
+        return await reason_tasks(ReasoningRequest(**body.model_dump()))
+    if body.mode == "simulate":
+        return await simulate_tasks(TaskSimulationRequest(message=body.message))
     try:
         return await orchestrator.handle(
             message=body.message,
@@ -181,6 +186,10 @@ class ReasoningRequest(ChatRequest):
 
 @router.post("/tasks/reason")
 async def reason_tasks(body: ReasoningRequest):
+    if get_settings().app_env != "development":
+        raise HTTPException(status_code=404, detail="Not found")
+    if not body.message.strip():
+        raise HTTPException(status_code=422, detail="Message cannot be empty")
     from app.agents.executor import build_agent_handlers
     from app.core.decomposer import decompose_request
     from app.core.execution_coordinator import ExecutionCoordinator
@@ -210,7 +219,8 @@ async def reason_tasks(body: ReasoningRequest):
                                  "status": task.status.value})
 
     coordinator = ExecutionCoordinator(
-        handlers=build_agent_handlers(body.provider, body.local_only),
+        handlers=build_agent_handlers(body.provider, body.local_only,
+                                      body.response_language, body.message),
         on_task_state=on_state,
     )
     try:
