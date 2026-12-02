@@ -31,11 +31,11 @@ export function Microphone({disabled,language,onText,onState,onBusy}:{disabled:b
    if(id!==generation.current){stream.getTracks().forEach(t=>t.stop());void context.close();return;}
    const source=context.createMediaStreamSource(stream),node=context.createScriptProcessor(4096,1,1);
    const c:Capture={stream,context,source,node,chunks:[],count:0,timer:0,start:performance.now()};capture.current=c;
-   node.onaudioprocess=e=>{if(capture.current!==c)return;const input=e.inputBuffer.getChannelData(0),remaining=Math.floor(c.context.sampleRate*MAX_SECONDS)-c.count;const chunk=input.slice(0,Math.max(0,remaining));c.chunks.push(chunk);c.count+=chunk.length;if(c.count>=c.context.sampleRate*MAX_SECONDS)void finish();};
+   node.onaudioprocess=e=>{e.outputBuffer.getChannelData(0).fill(0);if(capture.current!==c)return;const input=e.inputBuffer.getChannelData(0),remaining=Math.floor(c.context.sampleRate*MAX_SECONDS)-c.count;const chunk=input.slice(0,Math.max(0,remaining));c.chunks.push(chunk);c.count+=chunk.length;if(c.count>=c.context.sampleRate*MAX_SECONDS)void finish();};
    source.connect(node);node.connect(context.destination);
    c.timer=window.setInterval(()=>{const elapsed=(performance.now()-c.start)/1000;setSeconds(Math.min(MAX_SECONDS,Math.floor(elapsed)));if(elapsed>=MAX_SECONDS)void finish();},200);
    setPhase('recording');onState('listening');
-  }catch(e){release();stream?.getTracks().forEach(t=>t.stop());if(context&&context.state!=='closed')void context.close().catch(()=>{});if(id===generation.current){setError(e instanceof Error?e.message:'Microphone unavailable');setPhase('idle');onBusy(false);onState('error');}}
+  }catch(e){if(id===generation.current)release();stream?.getTracks().forEach(t=>t.stop());if(context&&context.state!=='closed')void context.close().catch(()=>{});if(id===generation.current){setError(e instanceof Error?e.message:'Microphone unavailable');setPhase('idle');onBusy(false);onState('error');}}
  }
  return <div className="chat-actions"><button type="button" className="quiet-button" disabled={disabled||phase!=='idle'} onClick={()=>void start()}>Start microphone</button><button type="button" className="quiet-button" disabled={phase!=='recording'} onClick={()=>void finish()}>Stop and transcribe</button><button type="button" className="quiet-button" disabled={phase==='idle'} onClick={cancel}>Cancel voice</button><small role="status">{error|| (phase==='recording'?'Recording '+seconds+' / 30 s':phase==='permission'?'Waiting for microphone permission':phase==='transcribing'?'Transcribing locally…':'Microphone off · text is not sent automatically')}</small></div>;
 }
