@@ -460,3 +460,10 @@ async def probe_provider(body: ProviderProbe):
         return {"provider": body.provider, "inference": bool(reply.strip()), "elapsed_ms": round((time.monotonic()-started)*1000)}
     except RuntimeError:
         return {"provider": body.provider, "inference": False, "elapsed_ms": round((time.monotonic()-started)*1000)}
+
+
+@router.get("/internet/status")
+async def internet_status():
+    import os
+    return {"enabled": os.getenv("JARVIS_INTERNET_ENABLED") == "1" and not get_settings().local_only,
+            "weather": True, "sports": bool(os.getenv("FOOTBALL_DATA_API_KEY")), "search": bool(os.getenv("TAVILY_API_KEY"))}
