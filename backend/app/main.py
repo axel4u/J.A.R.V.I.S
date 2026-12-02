@@ -9,7 +9,7 @@ from app.core.events import event_hub
 app = FastAPI(title="JARVIS API", version="0.2.0", description="Hybrid personal AI operating system")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000", "http://tauri.localhost"],
     allow_credentials=True,
     allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["*"],
@@ -36,7 +36,7 @@ async def websocket_events(websocket: WebSocket):
         await websocket.close(code=1008)
         return
     origin = websocket.headers.get("origin")
-    if origin and origin not in {"http://localhost:3000", "http://127.0.0.1:3000"}:
+    if origin and origin not in {"http://localhost:3000", "http://127.0.0.1:3000", "http://tauri.localhost"}:
         await websocket.close(code=1008)
         return
     await event_hub.connect(websocket)
