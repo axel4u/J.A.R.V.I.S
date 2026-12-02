@@ -38,3 +38,32 @@ def test_reasoning_persists_results(monkeypatch):
         assert stored.status_code == 200
         assert stored.json()["status"] == "completed"
         assert all(t["result"] == "Persisted output" for t in stored.json()["tasks"])
+
+
+def test_chat_reason_mode_preserves_language(monkeypatch):
+    from app.config import get_settings
+    monkeypatch.setattr(get_settings(), "app_env", "development")
+    prompts = []
+
+    class Provider:
+        async def generate(self, instructions, messages):
+            prompts.append(instructions)
+            return "Mock result"
+
+    monkeypatch.setattr(executor, "select_provider", lambda *args: Provider())
+    with TestClient(app) as client:
+        response = client.post("/api/v1/chat", json={
+            "message": "Create a study plan", "mode": "reason",
+            "response_language": "bengali", "local_only": True
+        })
+    assert response.status_code == 200
+    assert response.json()["mode"] == "reasoning_only"
+    assert prompts and all("Reply in natural conversational Bengali" in p for p in prompts)
+
+
+def test_chat_rejects_invalid_mode():
+    with TestClient(app) as client:
+        response = client.post("/api/v1/chat", json={
+            "message": "Hello", "mode": "unknown"
+        })
+    assert response.status_code == 422
