@@ -1,22 +1,32 @@
 import {useEffect,useState,useRef} from 'react';
 import type {OrbState} from './NeuralOrb';
+import {speechParts,localVoice,type VoiceLanguage} from '../services/voiceLanguage';
 export function VoiceControls({text,busy,onState}:{text:string;busy:boolean;onState:(state:OrbState)=>void}){
- const [speaking,setSpeaking]=useState(false);
- const [error,setError]=useState('');
- const active=useRef<SpeechSynthesisUtterance|null>(null);
+ const [speaking,setSpeaking]=useState(false),[error,setError]=useState('');
+ const [language,setLanguage]=useState<VoiceLanguage>('auto');
+ const active=useRef<object|null>(null);
  const supported=typeof window!=='undefined'&&'speechSynthesis' in window;
  function stop(){active.current=null;if(supported)window.speechSynthesis.cancel();setSpeaking(false);onState('idle');}
  useEffect(()=>()=>{if(active.current){active.current=null;window.speechSynthesis.cancel();}},[]);
  useEffect(()=>{if(busy&&active.current){active.current=null;window.speechSynthesis.cancel();setSpeaking(false);}},[busy]);
  function play(){
   if(!supported||busy||!text||active.current)return;
-  const voice=window.speechSynthesis.getVoices().find(v=>v.localService&&v.lang.toLowerCase().startsWith('en'));
-  if(!voice){setError('No local English speech voice is available. Install a Windows speech voice and retry.');return;}
-  const utterance=new SpeechSynthesisUtterance(text.slice(0,4000));utterance.voice=voice;utterance.lang=voice.lang;
-  active.current=utterance;setError('');setSpeaking(true);onState('speaking');
-  const finish=(failed:boolean)=>{if(active.current!==utterance)return;active.current=null;setSpeaking(false);onState(failed?'error':'idle');if(failed)setError('Speech playback failed.');};
-  utterance.onend=()=>finish(false);utterance.onerror=()=>finish(true);
-  try{window.speechSynthesis.speak(utterance);}catch{finish(true);}
+  const parts=speechParts(text,language),voices=window.speechSynthesis.getVoices();
+  const queue=parts.map(part=>({part,voice:localVoice(voices,part.language)}));
+  const missing=[...new Set(queue.filter(x=>!x.voice).map(x=>x.part.language))];
+  if(missing.length){setError('Missing local speech voices: '+missing.join(', ')+'. Install matching voices or select a pronunciation language. No remote fallback.');return;}
+  if(!queue.length)return;
+  const token={};active.current=token;setError('');setSpeaking(true);onState('speaking');
+  function finish(failed:boolean){if(active.current!==token)return;active.current=null;setSpeaking(false);onState(failed?'error':'idle');if(failed)setError('Speech playback failed.');}
+  function next(index:number){
+   if(active.current!==token)return;
+   if(index===queue.length){finish(false);return;}
+   const {part,voice}=queue[index];if(!voice){finish(true);return;}
+   const utterance=new SpeechSynthesisUtterance(part.text);utterance.voice=voice;utterance.lang=voice.lang;
+   utterance.onend=()=>next(index+1);utterance.onerror=()=>finish(true);
+   try{window.speechSynthesis.speak(utterance);}catch{finish(true);}
+  }
+  next(0);
  }
- return <div className="chat-actions"><button type="button" className="quiet-button" disabled={!supported||busy||speaking||!text} onClick={play}>Read latest reply</button><button type="button" className="quiet-button" disabled={!speaking} onClick={stop}>Stop speech</button><small role="status">{error||(!supported?'Speech playback unavailable':speaking?'Speaking…':'Local English voice · manual playback')}</small></div>;
+ return <div className="chat-actions"><label>Speech language <select value={language} disabled={busy||speaking} onChange={e=>setLanguage(e.target.value as VoiceLanguage)}><option value="auto">Automatic (script)</option><option value="en">English</option><option value="hi">Hindi</option><option value="bn">Bengali</option></select></label><button type="button" className="quiet-button" disabled={!supported||busy||speaking||!text} onClick={play}>Read latest reply</button><button type="button" className="quiet-button" disabled={!speaking} onClick={stop}>Stop speech</button><small role="status">{error||(!supported?'Speech playback unavailable':speaking?'Speaking…':'Local voices only · manual playback')}</small></div>;
 }
