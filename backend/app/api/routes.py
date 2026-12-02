@@ -191,12 +191,41 @@ async def reason_tasks(body: ReasoningRequest):
         task.requires_approval = _requires_approval(
             task.description, task.requires_approval
         )
+    from app.core.database import db
+    from app.core.events import event_hub
+    from app.core.task_service import _determine_plan_status
+
+    db.save_task_plan(plan.plan_id, plan.user_request, status="running")
+    for task in plan.tasks:
+        db.save_task({"plan_id": plan.plan_id, "task_id": task.task_id,
+                      "description": task.description, "agent": task.agent,
+                      "dependencies": task.dependencies, "priority": task.priority,
+                      "requires_approval": task.requires_approval})
+
+    async def on_state(task):
+        db.update_task(task.task_id, task.status.value, task.result,
+                       task.error, plan_id=plan.plan_id)
+        await event_hub.publish({"type": "task.state", "plan_id": plan.plan_id,
+                                 "task_id": task.task_id, "agent": task.agent,
+                                 "status": task.status.value})
+
     coordinator = ExecutionCoordinator(
-        handlers=build_agent_handlers(body.provider, body.local_only)
+        handlers=build_agent_handlers(body.provider, body.local_only),
+        on_task_state=on_state,
     )
-    report = await coordinator.run(plan)
+    try:
+        report = await coordinator.run(plan)
+    except BaseException:
+        db.update_plan_status(plan.plan_id, "failed")
+        raise
+    status = _determine_plan_status(report)
+    db.update_plan_status(plan.plan_id, status)
+    await event_hub.publish({"type": "plan.state", "plan_id": plan.plan_id,
+                             "status": status})
     return {
         "mode": "reasoning_only",
+        "plan_id": plan.plan_id,
+        "status": status,
         "execution": report.to_dict(),
         "tasks": [
             {"task_id": task.task_id, "agent": task.agent,
@@ -207,3 +236,14 @@ async def reason_tasks(body: ReasoningRequest):
         "message": "Reasoning only; no external actions were performed. "
                    "Blocked tasks cannot be resumed through this endpoint.",
     }
+
+
+@router.get("/tasks/{plan_id}")
+async def get_plan(plan_id: str):
+    from app.core.database import db
+    if get_settings().app_env != "development":
+        raise HTTPException(status_code=404, detail="Not found")
+    plan = db.get_task_plan(plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="Plan not found")
+    return plan
