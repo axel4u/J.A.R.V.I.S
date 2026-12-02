@@ -28,6 +28,7 @@ class Task:
     requires_approval: bool = False
     result: Optional[str] = None
     error: Optional[str] = None
+    dependency_results: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self):
         if not self.task_id.strip():
