@@ -27,7 +27,7 @@ export function Microphone({disabled,language,onText,onState,onBusy}:{disabled:b
   finally{clearTimeout(timeout);if(id===generation.current){request.current=null;unlock();setPhase('idle');onBusy(false);}}
  }
  async function start(){
-  if(disabled||phase!=='idle')return;
+  if(disabled||phase!=='idle'||document.hidden)return;
   if(!navigator.mediaDevices?.getUserMedia||!window.AudioContext){setError('Microphone requires a supported browser and secure context.');return;}
   const token=voiceLifecycle.acquire('capture',()=>{});if(!token)return;lease.current=token;
   const id=++generation.current;setError('');setSeconds(0);setQuiet(false);setPhase('permission');onBusy(true);
@@ -35,7 +35,7 @@ export function Microphone({disabled,language,onText,onState,onBusy}:{disabled:b
   try{stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1},video:false});
    if(id!==generation.current){stream.getTracks().forEach(t=>t.stop());return;}
    context=new AudioContext();await context.resume();
-   if(id!==generation.current){stream.getTracks().forEach(t=>t.stop());void context.close();return;}
+   if(id!==generation.current){stream.getTracks().forEach(t=>t.stop());void context.close().catch(()=>{});return;}
    const source=context.createMediaStreamSource(stream),node=context.createScriptProcessor(4096,1,1);
    const analyser=context.createAnalyser(),sample=createMeter(analyser);
    const c:Capture={stream,context,source,node,analyser,meterTimer:0,chunks:[],count:0,timer:0,start:performance.now()};capture.current=c;
