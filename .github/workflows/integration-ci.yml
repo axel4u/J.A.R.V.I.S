@@ -1,5 +1,6 @@
 name: Integration CI
 on:
+  workflow_dispatch:
   pull_request:
     branches: [main, 'development/phase-2-intelligence']
     types: [opened, synchronize, reopened, ready_for_review, edited]
@@ -22,7 +23,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: pip install -e ./backend
+      - run: pip install -e './backend[dev]'
+      - run: cd backend && python -m pytest -q
       - run: npm --prefix frontend install --no-audit --no-fund
       - run: npm --prefix frontend run build
       - name: Start services and test proxy
