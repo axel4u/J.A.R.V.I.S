@@ -156,6 +156,10 @@ class ExecutionCoordinator:
                     task.status = TaskStatus.WAITING_APPROVAL
                     continue
 
+                task.dependency_results = {
+                    dependency.task_id: dependency.result or ""
+                    for dependency in dependencies
+                }
                 task.status = TaskStatus.READY
                 runnable.append(task)
 
