@@ -15,6 +15,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(router)
+from app.api.voice import router as voice_router
+app.include_router(voice_router)
 
 # Until authentication is implemented, fail closed outside development.
 @app.middleware("http")
