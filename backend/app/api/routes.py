@@ -19,7 +19,7 @@ class ChatRequest(BaseModel):
     planner: str = Field(default="deterministic", pattern="^(deterministic|model)$")
     provider: str | None = Field(
         default=None,
-        pattern="^(auto|openai|ollama)$",
+        pattern="^(auto|openai|ollama|groq|gemini)$",
     )
     local_only: bool = False
     response_language: str = Field(
